@@ -2,6 +2,7 @@
 
 import { AppBar, Toolbar, Typography, Box, Button} from "@mui/material";
 import Image from "next/image";
+import Link from "next/link";
 
 const navButtonStyle = {
   color: "gray",
@@ -68,9 +69,13 @@ export default function Navbar({ title, titleColor = "#fff" }: Props) {
           />
         </Box>
         {title && (
+          // Clicking the title goes back to the landing page (Link adds the basePath)
           <Typography
-            component="span"
+            component={Link}
+            href="/"
             sx={{
+              textDecoration: "none",
+              cursor: "pointer",
               ml: 1.5,
               color: titleColor,
               fontFamily: "Univers, sans-serif",
