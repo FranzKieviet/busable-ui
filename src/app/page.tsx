@@ -10,6 +10,7 @@ import Navbar from "@/components/Navbar";
 import RollingText from "@/components/RollingText";
 import AddressSearch from "@/components/AddressSearch";
 import type { AddressSuggestion } from "@/components/AddressSearch";
+import SearchCount from "@/components/SearchCount";
 
 // Dark blue palette for the welcome page
 const NAVY = "#0a1f44";
@@ -103,6 +104,9 @@ export default function Welcome() {
               onSubmitEmpty={() => router.push(EXPLORE_HREF)}
             />
           </Box>
+
+          {/* Running total of searches made on Busable */}
+          <SearchCount sx={{ mt: 2, fontSize: { xs: 14, md: 16 }, color: "rgba(255, 255, 255, 0.7)" }} />
         </Box>
       </Box>
     </Box>
