@@ -8,6 +8,12 @@ export const metadata: Metadata = {
   title: "Busable",
 };
 
+// Render every page per request instead of prerendering. Prerendered pages are sent with
+// `s-maxage=31536000`, so the franzkieviet.com CDN (which proxies /busable) kept serving
+// HTML from old deploys whose JS chunks no longer exist, and the page never hydrated.
+// Dynamic pages are sent as `no-store`, so the CDN always fetches the current HTML.
+export const dynamic = "force-dynamic";
+
 const geist = Geist({
   subsets: ["latin"],
   variable: "--font-geist",
