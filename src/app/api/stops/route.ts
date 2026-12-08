@@ -24,7 +24,14 @@ export async function GET(req: Request) {
     if (!/^[A-Za-z0-9_\-\/\?&=%.,:+]+$/.test(endpointParam)) {
       return NextResponse.json({ error: 'invalid endpoint' }, { status: 400 })
     }
-    const upstreamBase = 'https://pc67oj3t6w7sllnmd76alzxdku0cjjna.lambda-url.us-west-2.on.aws/' //'https://localhost:32773/'
+    // Set per Amplify branch: master -> prod API (us-west-2), dev -> dev API (us-east-1).
+    // Locally, set it in .env.local (e.g. https://localhost:32773/).
+    const apiUrl = process.env.BUSABLE_API_URL
+    if (!apiUrl) {
+      console.error('[stops route] BUSABLE_API_URL is not set')
+      return NextResponse.json({ error: 'api url not configured' }, { status: 500 })
+    }
+    const upstreamBase = apiUrl.endsWith('/') ? apiUrl : `${apiUrl}/`
     const upstream = new URL(endpointParam, upstreamBase)
 
     // Call upstream service exactly with the provided values (no auto-swapping or assumptions).
