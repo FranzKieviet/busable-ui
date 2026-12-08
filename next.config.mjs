@@ -1,5 +1,6 @@
-// Served at franzkieviet.com/busable (proxied from the personal website)
-const basePath = "/busable";
+// Served from the personal website: franzkieviet.com/busable (master) and
+// franzkieviet.com/busable-dev (dev). The dev Amplify branch sets BUSABLE_BASE_PATH.
+const basePath = process.env.BUSABLE_BASE_PATH || "/busable";
 
 const nextConfig = {
   reactCompiler: true,
