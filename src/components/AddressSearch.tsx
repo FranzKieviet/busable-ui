@@ -52,10 +52,26 @@ async function searchArea(text: string, rect: string, key: string): Promise<Addr
     const geom = f.geometry?.coordinates
     const lon = geom?.[0] ?? f.lon ?? f.longitude ?? f.properties?.lon
     const lat = geom?.[1] ?? f.lat ?? f.latitude ?? f.properties?.lat
-    const rawLabel = f.properties?.formatted || f.formatted || f.properties?.name || f.name || f.address_line1 || f.city || text
-    const label = rawLabel.split(',').map((s: string) => s.trim()).filter(Boolean).slice(0, 2).join(', ')
-    return { label, lon, lat }
+    return { label: suggestionLabel(f.properties ?? f, text), lon, lat }
   })
+}
+
+const CITY_OR_LARGER = new Set(['city', 'county', 'state', 'country', 'postcode'])
+
+// "<name or street address>[, <street address for a named place>], <city>", e.g.
+// "Oori Rice Triangles, 2177 Shattuck Avenue, Berkeley", "2000 Shattuck Avenue, Berkeley", "Fresno, CA"
+function suggestionLabel(r: any, text: string): string {
+  const primary: string = r.address_line1 || r.name || r.formatted?.split(',')[0] || text
+  const parts = [primary]
+  // A business or landmark: address_line1 is its name, so add where it is
+  // (unless the name is the street itself, e.g. a road named "Union Road")
+  if (r.name && r.street && primary === r.name) {
+    const street = [r.housenumber, r.street].filter(Boolean).join(' ')
+    if (street !== primary) parts.push(street)
+  }
+  // Cities and regions already read "Fresno, CA", so only add the city to anything smaller
+  if (r.city && !CITY_OR_LARGER.has(r.result_type) && r.city !== primary) parts.push(r.city)
+  return parts.join(', ')
 }
 
 // Combine each box's results in searchAreas order, dropping repeats (e.g. the same place found in
