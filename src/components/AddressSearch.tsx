@@ -9,15 +9,67 @@ import { usePlaces } from '@/context/PlacesContext'
 import { getLogger } from '@/lib/logger'
 
 // Suggestions are limited to California:
-// - GEOAPIFY_CALIFORNIA is Geoapify's place_id for the state of California (from
-//   /v1/geocode/search?text=California&type=state&filter=countrycode:us); `filter=place:` keeps
-//   results inside its boundary
-// - results are also checked for state_code "CA", since the boundary filter lets a few near-border
-//   results through
+// - `filter=rect:` keeps results inside a bounding box (lon1,lat1,lon2,lat2). Boxes let through
+//   parts of neighboring states and Mexico, so results are also checked for state_code "CA"
 // - `bias` ranks results near the map's default center (Berkeley) first
-const GEOAPIFY_CALIFORNIA = '51f1b73d4162b05dc059e6ecf88ac9594240f00101f9016386020000000000c0020a92030a43616c69666f726e6961'
+//
+// Geoapify answers fast for addresses in any box, but searching names of businesses and landmarks
+// across all of California can take 2-3s; the same search in a smaller region takes about half that.
+// So text starting with a digit (an address) searches California only, and anything else searches
+// the Bay Area and Southern California too, showing whichever answers first.
+const CALIFORNIA_RECT = '-124.5,32.5,-114.1,42.0'
+const BAY_AREA_RECT = '-123.1,36.9,-121.5,38.5'
+const SOCAL_RECT = '-121.0,32.5,-114.1,35.8'
 const SEARCH_BIAS: [number, number] = [-122.2578, 37.8721] // [lon, lat]
 const MAX_SUGGESTIONS = 6
+// Wait this long after the last keystroke before looking up suggestions
+const SUGGESTION_DEBOUNCE_MS = 150
+
+// Boxes to search for this text, in display order: California-wide first, since it ranks across
+// the whole state (e.g. "fresno" finds the city there, but only streets named Fresno in the regions)
+function searchAreas(text: string): string[] {
+  return /^\d/.test(text.trim()) ? [CALIFORNIA_RECT] : [CALIFORNIA_RECT, BAY_AREA_RECT, SOCAL_RECT]
+}
+
+// One Geoapify autocomplete lookup in one box; returns its California results
+async function searchArea(text: string, rect: string, key: string): Promise<AddressSuggestion[]> {
+  const params = new URLSearchParams({
+    text,
+    // ask for extra so there are still enough after dropping non-California results
+    limit: '10',
+    format: 'json',
+    lang: 'en',
+    filter: `rect:${rect}`,
+    bias: `proximity:${SEARCH_BIAS[0]},${SEARCH_BIAS[1]}`,
+    apiKey: key,
+  })
+  const res = await fetch(`https://api.geoapify.com/v1/geocode/autocomplete?${params.toString()}`)
+  if (!res.ok) throw new Error(`geoapify ${res.status}`)
+  const data = await res.json()
+  const rawList = Array.isArray(data.features) ? data.features : Array.isArray(data.results) ? data.results : []
+  const inCalifornia = rawList.filter((f: any) => (f.properties?.state_code ?? f.state_code) === 'CA')
+  return inCalifornia.map((f: any) => {
+    const geom = f.geometry?.coordinates
+    const lon = geom?.[0] ?? f.lon ?? f.longitude ?? f.properties?.lon
+    const lat = geom?.[1] ?? f.lat ?? f.latitude ?? f.properties?.lat
+    const rawLabel = f.properties?.formatted || f.formatted || f.properties?.name || f.name || f.address_line1 || f.city || text
+    const label = rawLabel.split(',').map((s: string) => s.trim()).filter(Boolean).slice(0, 2).join(', ')
+    return { label, lon, lat }
+  })
+}
+
+// Combine each box's results in searchAreas order, dropping repeats (e.g. the same place found in
+// California and the Bay Area, or two segments of one street that both read "Telegraph Avenue, Berkeley")
+function mergeSuggestions(lists: (AddressSuggestion[] | null)[]): AddressSuggestion[] {
+  const seen = new Set<string>()
+  const merged: AddressSuggestion[] = []
+  for (const s of lists.flatMap((l) => l ?? [])) {
+    if (seen.has(s.label)) continue
+    seen.add(s.label)
+    merged.push(s)
+  }
+  return merged.slice(0, MAX_SUGGESTIONS)
+}
 
 export type AddressSuggestion = { label: string; lat: number; lon: number }
 
@@ -49,55 +101,52 @@ export default function AddressSearch({
   const [suggestionsLoading, setSuggestionsLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const fetchTimer = useRef<number | null>(null)
-  // Incremented per request (and on selection) so late responses can't reopen the dropdown
+  // Incremented per request. While typing, a request is sent before the previous one returns,
+  // so any response newer than the one on screen is shown; only waiting for the latest would
+  // leave the list empty until typing stops.
   const requestId = useRef(0)
+  const shownId = useRef(0)
+  // Requests up to this id were cancelled (an option was picked or the box was cleared)
+  // and must not reopen the dropdown
+  const cancelledThrough = useRef(0)
 
   async function fetchSuggestions(text: string) {
     const id = ++requestId.current
     const key = process.env.NEXT_PUBLIC_GEOAPIFY_API_KEY
     if (!text || !key) {
       setSuggestions([])
+      setSuggestionsLoading(false)
       return
     }
+    // Also set on the keystroke; set again here in case an older response turned it off meanwhile
     setSuggestionsLoading(true)
-    try {
-      const params = new URLSearchParams({
-        text,
-        // ask for extra so there are still enough after dropping non-California results
-        limit: '10',
-        format: 'json',
-        lang: 'en',
-        filter: `place:${GEOAPIFY_CALIFORNIA}`,
-        bias: `proximity:${SEARCH_BIAS[0]},${SEARCH_BIAS[1]}`,
-        apiKey: key,
-      })
-      const url = `https://api.geoapify.com/v1/geocode/autocomplete?${params.toString()}`
-      const res = await fetch(url)
-      const textRes = await res.text()
-      if (id !== requestId.current) return
-      if (!res.ok) {
-        setSuggestions([])
-        return
-      }
-      const data = JSON.parse(textRes || '{}')
-      const rawList = Array.isArray(data.features) ? data.features : Array.isArray(data.results) ? data.results : []
-      const inCalifornia = rawList.filter((f: any) => (f.properties?.state_code ?? f.state_code) === 'CA')
-      const items = inCalifornia.slice(0, MAX_SUGGESTIONS).map((f: any) => {
-        const geom = f.geometry?.coordinates || (Array.isArray(f.geometry?.coordinates) ? f.geometry.coordinates : null)
-        const lon = geom?.[0] ?? f.lon ?? f.longitude ?? f.properties?.lon
-        const lat = geom?.[1] ?? f.lat ?? f.latitude ?? f.properties?.lat
-        const rawLabel = f.properties?.formatted || f.formatted || f.properties?.name || f.name || f.address_line1 || f.city || text
-        const displayLabel = rawLabel.split(',').map((s: string) => s.trim()).filter(Boolean).slice(0, 2).join(', ')
-        return { label: displayLabel, lon, lat }
-      })
+    const areas = searchAreas(text)
+    // Each box's results as they arrive; null until that box answers
+    const found: (AddressSuggestion[] | null)[] = areas.map(() => null)
+    let pending = areas.length
+
+    // Show what has arrived so far. An empty list only replaces what's on screen once every box
+    // has answered, so a fast box with no matches doesn't blank the previous suggestions.
+    function show() {
+      if (id <= cancelledThrough.current || id < shownId.current) return
+      const items = mergeSuggestions(found)
+      if (items.length === 0 && pending > 0) return
+      shownId.current = id
       setSuggestions(items)
       setOpen(items.length > 0)
-    } catch (err) {
-      console.warn('geoapify suggestions error', err)
-      setSuggestions([])
-    } finally {
-      if (id === requestId.current) setSuggestionsLoading(false)
     }
+
+    await Promise.all(areas.map(async (rect, i) => {
+      try {
+        found[i] = await searchArea(text, rect, key)
+      } catch (err) {
+        console.warn('geoapify suggestions error', err)
+        found[i] = []
+      }
+      pending--
+      show()
+    }))
+    if (id === requestId.current) setSuggestionsLoading(false)
   }
 
   // Clear whatever this search box populates. Places are always cleared: they're either
@@ -117,7 +166,7 @@ export default function AddressSearch({
     const sel = typeof value === 'string' ? suggestions[0] : value
     // Cancel any pending or in-flight suggestion lookup so it can't reopen the list
     if (fetchTimer.current) window.clearTimeout(fetchTimer.current)
-    requestId.current++
+    cancelledThrough.current = requestId.current
     setSuggestionsLoading(false)
     setOpen(false)
     if (sel && sel.lat != null && sel.lon != null) {
@@ -163,8 +212,9 @@ export default function AddressSearch({
         if (value === '') {
           // Search cleared (X button or text deleted): drop pending lookups and clear the results
           if (fetchTimer.current) window.clearTimeout(fetchTimer.current)
-          requestId.current++
+          cancelledThrough.current = requestId.current
           setSuggestions([])
+          setSuggestionsLoading(false)
           setOpen(false)
           clearResults()
           return
@@ -172,7 +222,9 @@ export default function AddressSearch({
         // Only look up suggestions for typed text; selecting an option also fills the input
         if (reason !== 'input') return
         if (fetchTimer.current) window.clearTimeout(fetchTimer.current)
-        fetchTimer.current = window.setTimeout(() => fetchSuggestions(value), 300)
+        // Show the spinner from the keystroke, not just once the request starts
+        setSuggestionsLoading(true)
+        fetchTimer.current = window.setTimeout(() => fetchSuggestions(value), SUGGESTION_DEBOUNCE_MS)
       }}
       onChange={handleSelect}
       renderOption={(props, option: any) => (
@@ -200,6 +252,7 @@ export default function AddressSearch({
                 ),
                 endAdornment: (
                   <>
+                    {suggestionsLoading && <CircularProgress size={18} sx={{ color: HERO_NAVY }} />}
                     {params.slotProps.input.endAdornment}
                     <IconButton
                       aria-label="Search"
@@ -220,6 +273,18 @@ export default function AddressSearch({
             size="small"
             placeholder={placeholder}
             fullWidth
+            slotProps={{
+              ...params.slotProps,
+              input: {
+                ...params.slotProps.input,
+                endAdornment: (
+                  <>
+                    {suggestionsLoading && <CircularProgress color="inherit" size={16} />}
+                    {params.slotProps.input.endAdornment}
+                  </>
+                ),
+              },
+            }}
           />
         )
       }
