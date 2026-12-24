@@ -8,7 +8,8 @@ frontend:
       commands:
         # Amplify env vars aren't available to SSR/route handlers at runtime,
         # so bake the server-side ones into .env.production at build time.
-        - env | grep -e '^BUSABLE_API_URL=' >> .env.production
+        # BUSABLE_AUTH_* sign the server in to the Busable API; without the NEXT_PUBLIC_ prefix they never reach the browser.
+        - env | grep -e '^BUSABLE_API_URL=' -e '^BUSABLE_AUTH_TOKEN_URL=' -e '^BUSABLE_AUTH_USERNAME=' -e '^BUSABLE_AUTH_PASSWORD=' >> .env.production
         - npm run build
   artifacts:
     baseDirectory: .next
