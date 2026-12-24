@@ -1,11 +1,30 @@
 import { NextResponse } from 'next/server'
 import type { BusStop } from '@/context/BusStopsContext'
+import { clearAccessToken, getAccessToken, isAuthConfigured } from '@/lib/busableAuth'
 
 const MOCK: BusStop[] = [
   { id: '1', name: 'Campanile Stop', coords: [-122.2578, 37.8721] },
   { id: '2', name: 'Sather Gate', coords: [-122.2585, 37.8716] },
   { id: '3', name: 'Doe Library', coords: [-122.2594, 37.8728] },
 ]
+
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1']
+
+// Calls the Busable API with an access token. A 401 means the cached token went stale (e.g. revoked),
+// so get a fresh one and try once more. Without auth env vars (e.g. a local API, which needs no token)
+// the request goes out without one.
+async function fetchUpstream(url: URL): Promise<Response> {
+  if (!isAuthConfigured()) {
+    return fetch(url.toString(), { method: 'GET' })
+  }
+  const send = async () =>
+    fetch(url.toString(), { method: 'GET', headers: { Authorization: `Bearer ${await getAccessToken()}` } })
+
+  const res = await send()
+  if (res.status !== 401) return res
+  clearAccessToken()
+  return send()
+}
 
 export async function GET(req: Request) {
   try {
@@ -33,54 +52,51 @@ export async function GET(req: Request) {
     }
     const upstreamBase = apiUrl.endsWith('/') ? apiUrl : `${apiUrl}/`
     const upstream = new URL(endpointParam, upstreamBase)
+    const isLocal = LOCAL_HOSTS.includes(upstream.hostname)
 
     // Call upstream service exactly with the provided values (no auto-swapping or assumptions).
     console.log('[stops route] upstream URL ->', upstream.toString())
     // For local dev with self-signed certs: disable TLS verification when talking to localhost.
-    if (process.env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1', '::1'].includes(upstream.hostname)) {
+    if (process.env.NODE_ENV !== 'production' && isLocal) {
       console.log('[stops route] disabling TLS verification for local upstream (NODE_TLS_REJECT_UNAUTHORIZED=0)')
       process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
     }
-    // Try HTTPS first (preferred), then fallback to HTTP for local dev if HTTPS fails.
+
     try {
-      let res = await fetch(upstream.toString(), { method: 'GET' })
+      const res = await fetchUpstream(upstream)
       if (res.ok) {
         const data = await res.json()
         return NextResponse.json(data, { headers: { 'x-stops-source': 'upstream-https' } })
       }
-      console.warn('[stops route] https upstream returned non-ok', res.status)
+      if (res.status === 401 || res.status === 403) {
+        console.error(
+          `[stops route] upstream rejected the request (${res.status}): check BUSABLE_AUTH_* and that the service user is in the busable group`,
+        )
+      } else {
+        console.warn('[stops route] https upstream returned non-ok', res.status)
+      }
+    } catch (err) {
+      console.warn('[stops route] https fetch failed', err)
+    }
 
-      // HTTPS returned non-ok; try HTTP fallback
+    // A local API may only listen on HTTP. Never fall back to HTTP for a remote host: it would send the
+    // access token unencrypted.
+    if (isLocal) {
       try {
         const httpUp = new URL(upstream.toString())
         httpUp.protocol = 'http:'
-        res = await fetch(httpUp.toString(), { method: 'GET' })
+        const res = await fetchUpstream(httpUp)
         if (res.ok) {
           const data = await res.json()
           return NextResponse.json(data, { headers: { 'x-stops-source': 'upstream-http' } })
         }
         console.warn('[stops route] http fallback returned non-ok', res.status)
-      } catch (err2) {
-        console.warn('[stops route] http fallback fetch failed', err2)
-      }
-    } catch (err) {
-      console.warn('[stops route] https fetch failed', err)
-      // HTTPS fetch threw; try HTTP fallback as a last resort
-      try {
-        const httpUp = new URL(upstream.toString())
-        httpUp.protocol = 'http:'
-        const res2 = await fetch(httpUp.toString(), { method: 'GET' })
-        if (res2.ok) {
-          const data = await res2.json()
-          return NextResponse.json(data, { headers: { 'x-stops-source': 'upstream-http' } })
-        }
-        console.warn('[stops route] http fallback returned non-ok', res2.status)
-      } catch (err2) {
-        console.warn('[stops route] http fallback fetch failed', err2)
+      } catch (err) {
+        console.warn('[stops route] http fallback fetch failed', err)
       }
     }
 
-    // Fallback: return local MOCK filtered only by `q` when upstream is unavailable
+    // Fallback: return local MOCK when upstream is unavailable
     return NextResponse.json(MOCK.slice())
   } catch (err) {
     return NextResponse.json({ error: 'failed to load' }, { status: 500 })
