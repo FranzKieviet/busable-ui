@@ -3,6 +3,7 @@
 import { useState } from "react"
 import type { ReactNode } from "react"
 import { Box, Tab, Tabs } from "@mui/material"
+import HelpButton from "./HelpButton"
 import OverlayBox, { COMPACT_TAB_WIDTH, PanelCollapsedContext, scrollbarSx } from "./OverlayBox"
 import StopsPanel from "./StopsPanel"
 import PlacesList from "./PlacesList"
@@ -81,16 +82,19 @@ export default function SidePanel({ collapsed, onToggleCollapsed, coversMap }: P
       onToggleCollapsed={onToggleCollapsed}
       sx={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', p: 0 }}
     >
-      <Tabs
-        value={tab}
-        onChange={(_e, value: TabId) => setTab(value)}
-        variant="fullWidth"
-        aria-label="Stops and places"
-        sx={{ flexShrink: 0, borderBottom: '1px solid', borderColor: 'divider', '& .MuiTab-root': { textTransform: 'none', fontSize: 15, fontWeight: 700 } }}
-      >
-        <Tab value="stops" label="Stops" id={tabId('stops')} aria-controls={paneId('stops')} />
-        <Tab value="places" label="Places" id={tabId('places')} aria-controls={paneId('places')} />
-      </Tabs>
+      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', pr: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+        <Tabs
+          value={tab}
+          onChange={(_e, value: TabId) => setTab(value)}
+          variant="fullWidth"
+          aria-label="Stops and places"
+          sx={{ flex: 1, '& .MuiTab-root': { textTransform: 'none', fontSize: 15, fontWeight: 700 } }}
+        >
+          <Tab value="stops" label="Stops" id={tabId('stops')} aria-controls={paneId('stops')} />
+          <Tab value="places" label="Places" id={tabId('places')} aria-controls={paneId('places')} />
+        </Tabs>
+        <HelpButton />
+      </Box>
 
       <Box sx={{ position: 'relative', flex: 1, minHeight: 0 }}>
         <Pane id="stops" active={tab === 'stops'} collapsed={collapsed}>
