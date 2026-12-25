@@ -8,6 +8,7 @@ import CloseIcon from "@mui/icons-material/Close"
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus"
 import HelpOutlineIcon from "@mui/icons-material/HelpOutlined"
 import { ACCENT, NAVY } from "@/theme"
+import BusableIcon from "./BusableIcon"
 
 const STEPS: { title: string; text: string }[] = [
   { title: 'Search for an address', text: 'Use the search bar to see the transit stops within 500 m of it. Busable covers California.' },
@@ -71,7 +72,8 @@ export default function HelpButton() {
         aria-labelledby="help-title"
         slotProps={{ paper: { sx: { bgcolor: '#1c3d73', backgroundImage: 'none', borderRadius: 3 } } }}
       >
-        <DialogTitle id="help-title" sx={{ fontWeight: 700, pr: 7 }}>
+        <DialogTitle id="help-title" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, fontWeight: 700, pr: 7 }}>
+          <BusableIcon size={36} />
           Welcome to Busable
         </DialogTitle>
         <IconButton aria-label="Close" onClick={close} sx={{ position: 'absolute', top: 12, right: 12 }}>
