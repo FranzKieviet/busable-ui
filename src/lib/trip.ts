@@ -1,7 +1,30 @@
 import type { Place } from "@/context/PlacesContext"
 
-// Average walking pace used for the walk from the stop to the place
-const WALK_M_PER_MIN = 80
+// Average walking pace, used where the real walking time isn't known
+export const WALK_M_PER_MIN = 80
+
+// Straight-line distance in meters between two [lon, lat] points
+export function haversineM([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
+  const R = 6371000
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(a))
+}
+
+// The ride is loaded and shown in segments of this many minutes
+export const SEGMENT_MIN = 30
+
+// Which segment of the ride a stop is in: 0 for up to 30 minutes away, 1 for up to 60, ...
+export function rideSegment(travelTimeSec?: number) {
+  return Math.max(0, Math.ceil((travelTimeSec ?? 0) / (SEGMENT_MIN * 60)) - 1)
+}
+
+// The first segment is solid and each one after it more faded, though never too faint to make out
+export function segmentOpacity(segment: number) {
+  return segment === 0 ? 1 : Math.max(0.35, 0.9 - 0.2 * segment)
+}
 
 export function formatDistance(m: number) {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`
@@ -9,6 +32,7 @@ export function formatDistance(m: number) {
 
 export function formatMinutes(min: number) {
   if (min < 60) return `${min} min`
+  if (min % 60 === 0) return `${min / 60} h`
   return `${Math.floor(min / 60)} h ${min % 60} min`
 }
 

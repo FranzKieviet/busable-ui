@@ -6,6 +6,9 @@ import type { BusRoute } from './BusStopsContext'
 import logger, { getLogger } from '@/lib/logger'
 import { PLACE_CATEGORIES, categorizePlace } from '@/lib/placeCategories'
 import type { PlaceCategoryId } from '@/lib/placeCategories'
+import { haversineM, SEGMENT_MIN } from '@/lib/trip'
+import { fetchWalkingRoute } from '@/lib/walkingRoute'
+import type { WalkingRoute } from '@/lib/walkingRoute'
 
 export type Place = {
   id: string
@@ -26,16 +29,6 @@ export type Place = {
   stopsFromOrigin?: number
 }
 
-// Straight-line distance in meters between two [lon, lat] points
-function haversineM([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
-  const R = 6371000
-  const toRad = (d: number) => (d * Math.PI) / 180
-  const dLat = toRad(lat2 - lat1)
-  const dLon = toRad(lon2 - lon1)
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
-  return 2 * R * Math.asin(Math.sqrt(a))
-}
-
 //Shape of the context value
 type Ctx = {
   places: Place[]
@@ -48,12 +41,16 @@ type Ctx = {
   setSearchedLocation?: (v: [number, number] | null) => void
   // whether a refresh is in progress
   loading?: boolean
+  // whether places farther along the route are still being loaded, after the first ones are showing
+  loadingMore: boolean
   // load places along a route after boarding at a stop (places/downstream)
   loadDownstreamPlaces: (opts: DownstreamSelection & { distance?: number }) => Promise<void>
   // the stop + route the current places were loaded for, if any
   downstream: DownstreamSelection | null
   // stops along the selected route after the boarding stop, in route order
   downstreamStops: DownstreamStop[]
+  // the walk from the searched address to the boarding stop, once it's known
+  walkToStop: WalkingRoute | null
   // empty the places, forget the selected route and cancel any in-flight downstream request
   clearPlaces: () => void
   // category filter: which of the 8 major categories are shown (all on by default)
@@ -77,6 +74,9 @@ export type DownstreamSelection = {
   routeShortName?: string
   route?: BusRoute
   stopName?: string
+  // where the walk to the stop starts (the searched address) and ends, as [lon, lat]
+  start?: [number, number] | null
+  stopCoords?: [number, number]
 }
 
 export type DownstreamStop = {
@@ -96,17 +96,75 @@ const toPlace = (s: any): Place => ({
   group: categorizePlace(s.category),
 })
 
+type DownstreamPage = { places: Place[]; stops: DownstreamStop[]; nextFromMin: number | null }
+
+// The stops up to 30 minutes past `fromMin` on the ride, and the places near them
+async function fetchDownstreamPage(selection: DownstreamSelection, distance: number, fromMin: number): Promise<DownstreamPage> {
+  const epParams = new URLSearchParams({
+    stopId: selection.stopId,
+    routeId: selection.routeId,
+    distance: String(distance),
+    fromMin: String(fromMin),
+    toMin: String(fromMin + SEGMENT_MIN),
+  })
+  const url = `${process.env.NEXT_PUBLIC_BASE_PATH}/api/stops?endpoint=${encodeURIComponent(`places/downstream?${epParams.toString()}`)}`
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(await res.text())
+  const raw = await res.json()
+  if (raw?.error) getLogger('PlacesProvider').warn('downstream places error', raw.error)
+  // Response: { stops: [{ stopId, stopName, latitude, longitude, travelTimeSec, places: [...] }], nextFromMin }.
+  // Each place may name its closestStopId/closestStopName/distanceToStopM; when it doesn't, use the
+  // stop it's listed under and measure the walk ourselves.
+  const stops: any[] = Array.isArray(raw?.stops) ? raw.stops : []
+  const stopById = new Map(stops.map((s) => [s.stopId, s]))
+  // Keyed by place id: the same place can be listed under several stops, keep the shortest walk.
+  // A Map keeps each place at its first position, i.e. in order along the route.
+  const byId = new Map<string, Place>()
+  for (const stop of stops) {
+    for (const p of Array.isArray(stop.places) ? stop.places : []) {
+      const place = toPlace(p)
+      const alight = stopById.get(p.closestStopId) ?? stop
+      place.closestStopId = p.closestStopId ?? stop.stopId
+      place.closestStopName = p.closestStopName ?? alight.stopName
+      place.travelTimeSec = alight.travelTimeSec
+      // No fallback: stops[] only lists stops that have places nearby, so its order can't be used to count stops
+      place.stopsFromOrigin = typeof p.stopsFromOrigin === 'number' ? p.stopsFromOrigin : undefined
+      place.distanceToStopM = p.distanceToStopM ?? (
+        typeof alight.longitude === 'number' && typeof alight.latitude === 'number'
+          ? haversineM(place.coords, [alight.longitude, alight.latitude])
+          : undefined
+      )
+      const existing = byId.get(place.id)
+      if (!existing || (place.distanceToStopM ?? Infinity) < (existing.distanceToStopM ?? Infinity)) {
+        byId.set(place.id, place)
+      }
+    }
+  }
+  return {
+    places: [...byId.values()],
+    stops: stops
+      .filter((s) => typeof s.longitude === 'number' && typeof s.latitude === 'number')
+      .map((s) => ({ id: s.stopId, name: s.stopName, coords: [s.longitude, s.latitude], travelTimeSec: s.travelTimeSec })),
+    // Must move forward, or loading would never end
+    nextFromMin: typeof raw?.nextFromMin === 'number' && raw.nextFromMin > fromMin ? raw.nextFromMin : null,
+  }
+}
+
 //Create the context (solves the problem of prop drilling)
 const PlacesContext = createContext<Ctx | undefined>(undefined)
 
 export function PlacesProvider({ children }: { children: React.ReactNode }) {
   const [places, setPlaces] = useState<Place[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [searchedLocation, setSearchedLocation] = useState<[number, number] | null>(null)
   const { searchedLocation: busSearchedLocation } = useBusStops() || {}
   const log = getLogger('PlacesProvider')
   const [downstream, setDownstream] = useState<DownstreamSelection | null>(null)
   const [downstreamStops, setDownstreamStops] = useState<DownstreamStop[]>([])
+  // Kept with the selection it's for, so the previous stop's walk is never shown for a new one
+  const [walk, setWalk] = useState<{ selection: DownstreamSelection; route: WalkingRoute } | null>(null)
+  const walkToStop = downstream && walk?.selection === downstream ? walk.route : null
   const [enabledCategories, setEnabledCategories] = useState<Set<PlaceCategoryId>>(
     () => new Set(PLACE_CATEGORIES.map((c) => c.id)),
   )
@@ -133,6 +191,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
     setDownstream(null)
     setDownstreamStops([])
     setLoading(false)
+    setLoadingMore(false)
   }
 
   async function loadDownstreamPlaces({ distance = 250, ...selection }: DownstreamSelection & { distance?: number }) {
@@ -142,54 +201,46 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
     setFocusedPlace(null)
     setDownstreamStops([])
     setLoading(true)
+    setLoadingMore(false)
     try {
-      const epParams = new URLSearchParams({ stopId: selection.stopId, routeId: selection.routeId, distance: String(distance) })
-      const url = `${process.env.NEXT_PUBLIC_BASE_PATH}/api/stops?endpoint=${encodeURIComponent(`places/downstream?${epParams.toString()}`)}`
-      const res = await fetch(url)
-      if (!res.ok) throw new Error(await res.text())
-      const raw = await res.json()
-      if (id !== downstreamRequest.current) return
-      if (raw?.error) log.warn('downstream places error', raw.error)
-      // Response: { stops: [{ stopId, stopName, latitude, longitude, travelTimeSec, places: [...] }] }.
-      // Each place may name its closestStopId/closestStopName/distanceToStopM; when it doesn't, use the
-      // stop it's listed under and measure the walk ourselves.
-      const stops: any[] = Array.isArray(raw?.stops) ? raw.stops : []
-      const stopById = new Map(stops.map((s) => [s.stopId, s]))
-      // Keyed by place id: the same place can be listed under several stops, keep the shortest walk.
-      // A Map keeps each place at its first position, i.e. in order along the route.
-      const byId = new Map<string, Place>()
-      for (const stop of stops) {
-        for (const p of Array.isArray(stop.places) ? stop.places : []) {
-          const place = toPlace(p)
-          const alight = stopById.get(p.closestStopId) ?? stop
-          place.closestStopId = p.closestStopId ?? stop.stopId
-          place.closestStopName = p.closestStopName ?? alight.stopName
-          place.travelTimeSec = alight.travelTimeSec
-          // No fallback: stops[] only lists stops that have places nearby, so its order can't be used to count stops
-          place.stopsFromOrigin = typeof p.stopsFromOrigin === 'number' ? p.stopsFromOrigin : undefined
-          place.distanceToStopM = p.distanceToStopM ?? (
-            typeof alight.longitude === 'number' && typeof alight.latitude === 'number'
-              ? haversineM(place.coords, [alight.longitude, alight.latitude])
-              : undefined
-          )
-          const existing = byId.get(place.id)
-          if (!existing || (place.distanceToStopM ?? Infinity) < (existing.distanceToStopM ?? Infinity)) {
-            byId.set(place.id, place)
-          }
-        }
+      // The first 30 minutes of the ride show as soon as they arrive; each later 30 minutes is its own request after that
+      let fromMin: number | null = 0
+      while (fromMin != null) {
+        const page: DownstreamPage = await fetchDownstreamPage(selection, distance, fromMin)
+        if (id !== downstreamRequest.current) return
+        // A place near stops in two segments stays with the stop reached sooner
+        setPlaces((prev) => {
+          const shown = new Set(prev.map((p) => p.id))
+          return [...prev, ...page.places.filter((p) => !shown.has(p.id))]
+        })
+        setDownstreamStops((prev) => [...prev, ...page.stops])
+        setLoading(false)
+        setLoadingMore(page.nextFromMin != null)
+        fromMin = page.nextFromMin
       }
-      setPlaces([...byId.values()])
-      setDownstreamStops(
-        stops
-          .filter((s) => typeof s.longitude === 'number' && typeof s.latitude === 'number')
-          .map((s) => ({ id: s.stopId, name: s.stopName, coords: [s.longitude, s.latitude], travelTimeSec: s.travelTimeSec })),
-      )
     } catch (err) {
       if (id === downstreamRequest.current) log.error('loadDownstreamPlaces error', err)
     } finally {
-      if (id === downstreamRequest.current) setLoading(false)
+      if (id === downstreamRequest.current) {
+        setLoading(false)
+        setLoadingMore(false)
+      }
     }
   }
+
+  // Look up the walk to each boarding stop picked
+  useEffect(() => {
+    if (!downstream?.start || !downstream.stopCoords) return
+    const request = new AbortController()
+    fetchWalkingRoute(downstream.start, downstream.stopCoords, request.signal)
+      .then((route) => {
+        if (!request.signal.aborted) setWalk({ selection: downstream, route })
+      })
+      .catch((err) => {
+        if (!request.signal.aborted) getLogger('PlacesProvider').warn('walking route failed', err)
+      })
+    return () => request.abort()
+  }, [downstream])
 
   async function refreshPlaces(opts?: { lat?: number; lon?: number }) {
     setLoading(true)
@@ -257,7 +308,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   }, [busSearchedLocation])
 
   return (
-    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, focusedPlace, focusPlace }}>
+    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, loadingMore, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, walkToStop, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, focusedPlace, focusPlace }}>
       {children}
     </PlacesContext.Provider>
   )

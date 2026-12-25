@@ -123,16 +123,19 @@ type StopSectionProps = {
 // A stop's heading with its buses below. Clicking the heading hides or shows the buses; the bus whose
 // places are showing stays visible either way.
 // What loadDownstreamPlaces needs to show a bus's places from a stop
-const selectionFor = (stop: BusStop, r: BusRoute) => ({
+const selectionFor = (stop: BusStop, r: BusRoute, start?: [number, number] | null) => ({
   stopId: stop.id,
   routeId: r.route_id,
   routeShortName: r.route_short_name,
   route: r,
   stopName: stop.name,
+  start,
+  stopCoords: stop.coords,
 })
 
 function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps) {
   const { downstream, loadDownstreamPlaces, clearPlaces } = usePlaces()
+  const { searchedLocation } = useBusStops()
   const isSelected = (r: BusRoute) => downstream?.stopId === stop.id && downstream?.routeId === r.route_id
   const allRoutes = uniqueRoutes(stop)
   const routes = allRoutes.filter((r) => !collapsed || isSelected(r))
@@ -177,7 +180,7 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
               route={r}
               selected={isSelected(r)}
               // clicking the bus that's already showing deselects it
-              onClick={() => (isSelected(r) ? clearPlaces() : loadDownstreamPlaces(selectionFor(stop, r)))}
+              onClick={() => (isSelected(r) ? clearPlaces() : loadDownstreamPlaces(selectionFor(stop, r, searchedLocation)))}
             />
           ))}
         </Stack>
@@ -187,7 +190,7 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
 }
 
 export default function BusStopsList() {
-  const { stops, loading, highlightedStopId, setHighlightedStopId } = useBusStops()
+  const { stops, loading, searchedLocation, highlightedStopId, setHighlightedStopId } = useBusStops()
   const { loadDownstreamPlaces } = usePlaces()
   // When a stop is clicked on the map: scroll its section to the top of the panel, flash it and select its first bus
   const { cardRef, showSpacer } = useScrollToCard(highlightedStopId, clearHighlight, loading)
@@ -211,7 +214,7 @@ export default function BusStopsList() {
     if (highlightedStopId && isCollapsed(highlightedStopId)) toggleStop(highlightedStopId)
     const stop = stops.find((s) => s.id === highlightedStopId)
     const firstRoute = stop && uniqueRoutes(stop)[0]
-    if (firstRoute) loadDownstreamPlaces(selectionFor(stop, firstRoute))
+    if (firstRoute) loadDownstreamPlaces(selectionFor(stop, firstRoute, searchedLocation))
     setHighlightedStopId(null)
   }
 
