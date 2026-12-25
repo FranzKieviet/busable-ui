@@ -1,7 +1,7 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
-import Image, { type StaticImageData } from "next/image"
+import Image from "next/image"
 import { Box, CircularProgress, Stack, Typography } from "@mui/material"
 import DirectionsBusOutlinedIcon from "@mui/icons-material/DirectionsBusOutlined"
 import { useBusStops } from "@/context/BusStopsContext"
@@ -11,22 +11,16 @@ import { ListCard, CoordsLine } from "./ListCard"
 import RouteBadge, { routeKey } from "./RouteBadge"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 import HelpTip from "./HelpTip"
-import acTransitLogo from "@/assests/logos/ac-transit.svg"
-
-// Agency slug (from the API's `agency` field) -> logo. Add new agencies here.
-const AGENCY_LOGOS: Record<string, StaticImageData> = {
-  'ac-transit': acTransitLogo,
-}
+import { getAgencyLogo, LOGO_MAX_WIDTH } from "@/lib/agencyLogos"
 
 type Props = {
   onSelect?: (s: BusStop) => void
 }
 
-// Agency logo width (logos are wide; their files are trimmed to the artwork) and the label's side padding
-const LOGO_WIDTH = 54
+// The agency logo label's side padding
 const LOGO_PAD_X = 6
 // Space the route badges leave on the right for the logo label
-const LOGO_SLOT = LOGO_WIDTH + LOGO_PAD_X * 2
+const LOGO_SLOT = LOGO_MAX_WIDTH + LOGO_PAD_X * 2
 
 // The API can list the same route/direction more than once; show each bus number + direction once.
 // When a stop serves both directions of a route, only the outbound one is shown.
@@ -49,7 +43,7 @@ type CardProps = {
 
 function BusStopCard({ stop, onSelect, cardRef }: CardProps) {
   const routes = uniqueRoutes(stop.routes_served)
-  const agencyLogo = stop.agency ? AGENCY_LOGOS[stop.agency] : undefined
+  const agencyLogo = getAgencyLogo(stop.agency)
   const { downstream, loadDownstreamPlaces } = usePlaces()
 
   return (
@@ -76,16 +70,16 @@ function BusStopCard({ stop, onSelect, cardRef }: CardProps) {
             bottom: 16,
             display: 'flex',
             // light label that hugs the logo so dark agency logos stay readable on the dark card
-            bgcolor: 'rgba(255,255,255,0.92)',
+            bgcolor: agencyLogo.darkLabel ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.92)',
             borderRadius: 1,
             px: `${LOGO_PAD_X}px`,
             py: '4px',
           }}
         >
           <Image
-            src={agencyLogo}
+            src={agencyLogo.src}
             alt={stop.agency ?? 'Transit agency'}
-            style={{ width: LOGO_WIDTH, height: 'auto', display: 'block' }}
+            style={{ width: agencyLogo.width, height: agencyLogo.height, display: 'block' }}
           />
         </Box>
       )}
