@@ -2,6 +2,7 @@
 
 import React from "react"
 import { Box, ButtonBase, CircularProgress, Link, Stack, Typography } from "@mui/material"
+import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined"
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus"
 import { usePlaces } from "@/context/PlacesContext"
@@ -42,12 +43,16 @@ function CategoryIcon({ place }: { place: Place }) {
 type PlaceRowProps = {
   place: Place
   origin?: [number, number] | null
+  selected: boolean
+  // the walk from the stop, known once the place is selected
+  walk: WalkingRoute | null
   onClick: () => void
   rowRef: (el: HTMLElement | null) => void
 }
 
-// Clicking anywhere on the row except the Google Maps link shows the place on the map
-function PlaceRow({ place, origin, onClick, rowRef }: PlaceRowProps) {
+// Clicking anywhere on the row except the Google Maps link shows the place and the walk to it on the map.
+// Selected, it looks like a selected bus.
+function PlaceRow({ place, origin, selected, walk, onClick, rowRef }: PlaceRowProps) {
   return (
     <Box
       component="li"
@@ -61,15 +66,17 @@ function PlaceRow({ place, origin, onClick, rowRef }: PlaceRowProps) {
         p: 0.5,
         borderRadius: 2,
         scrollMarginTop: '40px',
-        transition: 'background-color 150ms',
-        '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' },
+        ...(selected
+          ? { bgcolor: 'primary.main', color: NAVY }
+          : { transition: 'background-color 150ms', '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' } }),
       }}
     >
       <CategoryIcon place={place} />
-      <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
         <ButtonBase
           disableRipple
-          title="Show on map"
+          aria-pressed={selected}
+          title={selected ? 'Show all places' : 'Show on map'}
           onClick={onClick}
           sx={{
             position: 'static',
@@ -86,19 +93,26 @@ function PlaceRow({ place, origin, onClick, rowRef }: PlaceRowProps) {
         >
           {place.name}
         </ButtonBase>
-        <Typography component="div" sx={{ fontSize: 12, lineHeight: 1.4, color: 'text.secondary' }}>
-          {place.distanceToStopM != null && `${formatDistance(place.distanceToStopM)} walk · `}
+        <Typography component="div" sx={{ fontSize: 12, lineHeight: 1.4, color: selected ? NAVY : 'text.secondary' }}>
+          {walk ? `${walkText(walk)} · ` : place.distanceToStopM != null && `${formatDistance(place.distanceToStopM)} walk · `}
           <Link
             href={googleTransitUrl(place.coords, origin)}
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Directions to ${place.name} in Google Maps`}
-            sx={{ position: 'relative', zIndex: 1, color: '#a9dfff', textDecorationColor: 'inherit' }}
+            sx={{ position: 'relative', zIndex: 1, color: selected ? NAVY : '#a9dfff', textDecorationColor: 'inherit' }}
           >
             Google Maps
           </Link>
         </Typography>
       </Box>
+      {selected && (
+        // clicking again goes back to all the places
+        <Box component="span" sx={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', pr: 0.5, fontSize: 12, fontWeight: 700 }}>
+          <ArrowBackSharpIcon aria-hidden sx={{ fontSize: 18, mr: 0.5 }} />
+          Back
+        </Box>
+      )}
     </Box>
   )
 }
@@ -136,14 +150,14 @@ function rideText({ stopsFromOrigin: stops, travelTimeSec }: StopGroup) {
 }
 
 // "4 min walk · 320 m", or "about 4 min walk" when it's only an estimate
-function walkText({ timeSec, distanceM, path }: WalkingRoute) {
+function walkText({ timeSec, distanceM, estimated }: WalkingRoute) {
   const time = `${formatMinutes(Math.max(1, Math.round(timeSec / 60)))} walk`
-  return path.length > 0 ? `${time} · ${formatDistance(distanceM)}` : `about ${time}`
+  return estimated ? `about ${time}` : `${time} · ${formatDistance(distanceM)}`
 }
 
 // The ride as a dotted line: where you get on, then each stop with the places near it
 export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }) {
-  const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, focusPlace } = usePlaces()
+  const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace } = usePlaces()
   const { searchedLocation } = useBusStops()
   // When a place is clicked on the map: scroll to it in the panel and flash it
   const { cardRef, showSpacer } = useScrollToCard(highlightedPlaceId, clearHighlight, loading)
@@ -221,7 +235,8 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
             key={segment}
             data-segment={segment}
             sx={{
-              opacity: segmentOpacity(segment),
+              // solid while the selected place is in it, so that stands out
+              opacity: groups.some((g) => g.places.some((p) => p.id === selectedPlace?.id)) ? 1 : segmentOpacity(segment),
               // Later segments arrive after the first, so they fade in rather than pop up
               ...(segment > 0 && {
                 '@keyframes segment-in': { from: { opacity: 0 } },
@@ -264,9 +279,11 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
                       key={p.id}
                       place={p}
                       origin={searchedLocation}
+                      selected={p.id === selectedPlace?.id}
+                      walk={p.id === selectedPlace?.id ? walkToPlace : null}
                       onClick={() => {
-                        focusPlace(p)
-                        onShowOnMap?.()
+                        togglePlace(p.id)
+                        if (p.id !== selectedPlace?.id) onShowOnMap?.()
                       }}
                       rowRef={cardRef(p.id)}
                     />

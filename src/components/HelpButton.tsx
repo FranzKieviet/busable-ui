@@ -14,7 +14,7 @@ const STEPS: { title: string; text: string }[] = [
   { title: 'Search for an address', text: 'Use the search bar to see the transit stops within 500 m of it. Busable covers California.' },
   { title: 'Pick a bus or train', text: 'Choose a line under a stop, or click a stop on the map. Its route appears on the map.' },
   { title: 'Browse the places', text: 'The Places tab lists what’s near each stop on the way, with the ride time and the walk. Use Filter to choose the types you want.' },
-  { title: 'Go there', text: 'Click a place to see it on the map, or open Google Maps for directions.' },
+  { title: 'Go there', text: 'Click a place to see the walk to it from the stop, or open Google Maps for directions.' },
 ]
 
 const STOP_BLUE = '#1e3a8a'

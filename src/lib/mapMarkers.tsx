@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl"
 import type { Place } from "@/context/PlacesContext"
 import { PLACE_CATEGORY_BY_ID, type PlaceCategoryId } from "@/lib/placeCategories"
-import { NAVY } from "@/theme"
+import { ACCENT, NAVY } from "@/theme"
 
 type Point = [number, number]
 
@@ -261,6 +261,21 @@ export function addPlaceMarker(map: any, p: Place, named: boolean, onClick: () =
   if (named) el.dataset.name = p.name
   el.addEventListener('click', onClick)
   return addMarker(map, el, p.coords, p.name, size / 2 + 5)
+}
+
+// The selected place: larger, ringed in the color that selected rows have in the panel, and always named.
+// The name goes on the side away from the stop, clear of the walk.
+export function addSelectedPlaceMarker(map: any, p: Place, stop: Point | undefined, onClick: () => void) {
+  const size = 32
+  const el = categoryIcon(p.group, size, `${p.name}. Click to show all places.`)
+  Object.assign(el.style, { zIndex: '4', boxShadow: `0 0 0 4px ${ACCENT}, 0 2px 8px 4px rgba(0,0,0,0.35)` })
+  const label = nameLabel(PLACE_NAME_CLASS, p.name, size + 5, `700 13px ${FONT}`)
+  // On phones there's no room beside it, so it goes underneath
+  if (map.getContainer().clientWidth < 700) Object.assign(label.style, { left: '50%', top: `${size + 12}px`, transform: 'translateX(-50%)' })
+  else if (stop && stop[0] > p.coords[0]) Object.assign(label.style, { left: 'auto', right: `${size + 5}px` })
+  el.appendChild(label)
+  el.addEventListener('click', onClick)
+  return new (maplibregl as any).Marker({ element: el }).setLngLat(p.coords).addTo(map)
 }
 
 const PLACE_NAME_FONT = '600 11px'

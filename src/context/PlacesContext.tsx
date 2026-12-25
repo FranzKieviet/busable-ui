@@ -1,13 +1,13 @@
 "use client" //This is used to ensure hooks like useStae/useContext run in the browser which is important becuase the context is a mutable runtime state
 
-import React, { createContext, useContext, useState, useEffect, useRef } from "react"
+import React, { createContext, useCallback, useContext, useState, useEffect, useRef } from "react"
 import { useBusStops } from './BusStopsContext'
 import type { BusRoute } from './BusStopsContext'
 import logger, { getLogger } from '@/lib/logger'
 import { PLACE_CATEGORIES, categorizePlace } from '@/lib/placeCategories'
 import type { PlaceCategoryId } from '@/lib/placeCategories'
 import { haversineM, SEGMENT_MIN } from '@/lib/trip'
-import { fetchWalkingRoute } from '@/lib/walkingRoute'
+import { useWalkingRoute } from '@/lib/useWalkingRoute'
 import type { WalkingRoute } from '@/lib/walkingRoute'
 
 export type Place = {
@@ -61,10 +61,11 @@ type Ctx = {
   // place picked on the map that the list should scroll to and flash; cleared once handled
   highlightedPlaceId: string | null
   setHighlightedPlaceId: (id: string | null) => void
-  // the reverse: place picked in the list that the map should move to. A new object on every pick, so
-  // picking the same place again moves back to it.
-  focusedPlace: Place | null
-  focusPlace: (p: Place) => void
+  // the place picked in the list or on the map: the only one the map shows, with the walk to it from its stop
+  selectedPlace: Place | null
+  // picking the selected place again deselects it
+  togglePlace: (id: string) => void
+  walkToPlace: WalkingRoute | null
 }
 
 export type DownstreamSelection = {
@@ -162,18 +163,21 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   const log = getLogger('PlacesProvider')
   const [downstream, setDownstream] = useState<DownstreamSelection | null>(null)
   const [downstreamStops, setDownstreamStops] = useState<DownstreamStop[]>([])
-  // Kept with the selection it's for, so the previous stop's walk is never shown for a new one
-  const [walk, setWalk] = useState<{ selection: DownstreamSelection; route: WalkingRoute } | null>(null)
-  const walkToStop = downstream && walk?.selection === downstream ? walk.route : null
+  const walkToStop = useWalkingRoute(downstream?.start, downstream?.stopCoords)
   const [enabledCategories, setEnabledCategories] = useState<Set<PlaceCategoryId>>(
     () => new Set(PLACE_CATEGORIES.map((c) => c.id)),
   )
   const visiblePlaces = places.filter((p) => enabledCategories.has(p.group))
   const [highlightedPlaceId, setHighlightedPlaceId] = useState<string | null>(null)
-  const [focusedPlace, setFocusedPlace] = useState<Place | null>(null)
-  const focusPlace = (p: Place) => setFocusedPlace({ ...p })
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null)
+  const selectedPlace = places.find((p) => p.id === selectedPlaceId) ?? null
+  const togglePlace = useCallback((id: string) => setSelectedPlaceId((selected) => (selected === id ? null : id)), [])
+  const selectedPlaceStop = selectedPlace && downstreamStops.find((s) => s.id === selectedPlace.closestStopId)
+  const walkToPlace = useWalkingRoute(selectedPlaceStop?.coords, selectedPlace?.coords)
 
   function toggleCategory(id: PlaceCategoryId) {
+    // Hiding the selected place's type deselects it
+    if (selectedPlace?.group === id) setSelectedPlaceId(null)
     setEnabledCategories((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -187,7 +191,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   function clearPlaces() {
     downstreamRequest.current++
     setPlaces([])
-    setFocusedPlace(null)
+    setSelectedPlaceId(null)
     setDownstream(null)
     setDownstreamStops([])
     setLoading(false)
@@ -198,7 +202,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
     const id = ++downstreamRequest.current
     setDownstream(selection)
     setPlaces([])
-    setFocusedPlace(null)
+    setSelectedPlaceId(null)
     setDownstreamStops([])
     setLoading(true)
     setLoadingMore(false)
@@ -227,20 +231,6 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
       }
     }
   }
-
-  // Look up the walk to each boarding stop picked
-  useEffect(() => {
-    if (!downstream?.start || !downstream.stopCoords) return
-    const request = new AbortController()
-    fetchWalkingRoute(downstream.start, downstream.stopCoords, request.signal)
-      .then((route) => {
-        if (!request.signal.aborted) setWalk({ selection: downstream, route })
-      })
-      .catch((err) => {
-        if (!request.signal.aborted) getLogger('PlacesProvider').warn('walking route failed', err)
-      })
-    return () => request.abort()
-  }, [downstream])
 
   async function refreshPlaces(opts?: { lat?: number; lon?: number }) {
     setLoading(true)
@@ -308,7 +298,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   }, [busSearchedLocation])
 
   return (
-    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, loadingMore, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, walkToStop, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, focusedPlace, focusPlace }}>
+    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, loadingMore, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, walkToStop, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace }}>
       {children}
     </PlacesContext.Provider>
   )

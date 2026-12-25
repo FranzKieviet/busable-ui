@@ -7,7 +7,7 @@ import type { Place } from "@/context/PlacesContext"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { getLogger } from '@/lib/logger'
-import { addRouteStop, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
+import { addRouteStop, addSelectedPlaceMarker, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
 import { BLANK_STYLE, MAP_STYLE_URL, MAP_WORKER_URL, simplifyStyle } from '@/lib/mapStyle'
 import { fitSearchArea, showNearbyStops } from '@/lib/nearbyStopsMap'
 import { showPlaces } from '@/lib/placesMap'
@@ -26,7 +26,8 @@ type Props = {
 const startName = (label?: string) => label?.split(',')[0] || 'Your address'
 
 const DOWNSTREAM_PREFIX = 'down:'
-const PLACE_ZOOM = 17
+// The closest that selecting a place zooms in
+const PLACE_ZOOM = 17.5
 
 // UC Berkeley Campanile. A constant, since a new array on each render would recreate the map.
 const DEFAULT_CENTER: [number, number] = [-122.2578, 37.8721]
@@ -40,11 +41,13 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   // what's already drawn of the picked route, so parts that load later fade in and don't move the map
   const drawnRouteRef = useRef<{ route: unknown; stopCount: number }>({ route: null, stopCount: 0 })
   const drawnPlacesRef = useRef<Set<string>>(new Set())
+  // where the map was before a place was selected, to go back there afterwards
+  const beforePlaceRef = useRef<{ route: unknown; center: any; zoom: number } | null>(null)
   // whether a route was showing, so deselecting it can move the map back to the searched location
   const hadRouteRef = useRef(false)
   const { stops, searchedLocation, searchedLabel, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
-  const { visiblePlaces: places, setHighlightedPlaceId, focusedPlace, downstream, downstreamStops, walkToStop } = usePlaces()
+  const { visiblePlaces: places, setHighlightedPlaceId, selectedPlace, togglePlace, downstream, downstreamStops, walkToStop, walkToPlace } = usePlaces()
   const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY
 
 
@@ -126,9 +129,20 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     const drawn = drawnPlacesRef.current
     drawnPlacesRef.current = new Set(places.map((p) => p.id))
     if (!map || places.length === 0) return
+    // Once one is picked, the others are hidden
+    if (selectedPlace) {
+      const stop = downstreamStops.find((s) => s.id === selectedPlace.closestStopId)
+      const marker = addSelectedPlaceMarker(map, selectedPlace, stop?.coords, () => togglePlace(selectedPlace.id))
+      return () => marker.remove()
+    }
+    const onPick = (id: string) => {
+      togglePlace(id)
+      // scrolls to it in the list
+      setHighlightedPlaceId(id)
+    }
     const isArriving = (p: Place) => drawn.size > 0 && !drawn.has(p.id)
-    return showPlaces(map, places, downstreamStops.map((s) => s.coords), setHighlightedPlaceId, isArriving)
-  }, [places, downstreamStops, setHighlightedPlaceId])
+    return showPlaces(map, places, downstreamStops.map((s) => s.coords), onPick, isArriving)
+  }, [places, downstreamStops, selectedPlace, togglePlace, setHighlightedPlaceId])
 
   // Selected route: its line in the route's color, the stops along it, and the map fitted to the trip
   useEffect(() => {
@@ -242,24 +256,41 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     }
   }, [downstream, downstreamStops, searchedLabel])
 
-  // The walk from there to the boarding stop, as a dotted line along the streets
+  // The walks to the boarding stop and from the last stop to the selected place, as dotted lines along the
+  // streets. An estimated one is a fainter straight line.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !walkToStop || walkToStop.path.length === 0) return
-    return drawPath(map, walkToStop.path, { stroke: STOP_BLUE, strokeWidth: '5', strokeDasharray: '0 9' })
-  }, [walkToStop])
+    if (!map) return
+    const removeWalks = [walkToStop, walkToPlace].flatMap((walk) =>
+      walk
+        ? [drawPath(map, walk.path, { stroke: STOP_BLUE, strokeWidth: '5', strokeDasharray: '0 9', opacity: walk.estimated ? '0.55' : '1' })]
+        : [],
+    )
+    return () => removeWalks.forEach((remove) => remove())
+  }, [walkToStop, walkToPlace])
 
-  // Place picked in the list: move to it, close enough that it isn't merged with its neighbors, and show its name
+  // Place selected: move to it and the stop you walk from. Deselected: go back to where the map was.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !focusedPlace) return
+    if (!map) return
+    const before = beforePlaceRef.current
+    if (!selectedPlace) {
+      beforePlaceRef.current = null
+      // A newly picked bus moves the map itself
+      if (before && before.route === downstream) map.easeTo({ center: before.center, zoom: before.zoom, duration: 600 }, { targetZoom: before.zoom })
+      return
+    }
+    if (!before) beforePlaceRef.current = { route: downstream, center: map.getCenter(), zoom: map.getZoom() }
     settleInset(map)
-    const targetZoom = Math.max(map.getZoom(), PLACE_ZOOM)
-    // targetZoom is passed on with the zoom events, for drawOnZoom
-    map.easeTo({ center: focusedPlace.coords, zoom: targetZoom, duration: 800 }, { targetZoom })
-    const popup = new (maplibregl as any).Popup({ offset: 16 }).setLngLat(focusedPlace.coords).setText(focusedPlace.name).addTo(map)
-    return () => popup.remove()
-  }, [focusedPlace])
+    const stop = downstreamStops.find((s) => s.id === selectedPlace.closestStopId)
+    const bounds = new (maplibregl as any).LngLatBounds(selectedPlace.coords, selectedPlace.coords)
+    if (stop) bounds.extend(stop.coords)
+    // Room at the sides for the names, though phones don't have much to spare
+    const side = map.getContainer().clientWidth < 900 ? 60 : 180
+    map.fitBounds(bounds, { padding: { top: 160, bottom: 120, left: side, right: side }, maxZoom: PLACE_ZOOM, duration: 800 })
+    // Only when the selection changes: stops that load later don't move the map
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPlace, downstream])
 
   return (
     <div style={{ position: 'relative' }}>
