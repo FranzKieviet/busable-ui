@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react"
 import Image from "next/image"
 import { Box, ButtonBase, CircularProgress, FormControlLabel, Stack, Switch, Typography } from "@mui/material"
+import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
 import ArrowForwardSharpIcon from "@mui/icons-material/ArrowForwardSharp"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
 import DirectionsBusOutlinedIcon from "@mui/icons-material/DirectionsBusOutlined"
@@ -98,7 +99,11 @@ function RouteRow({ route, selected, onClick }: { route: BusRoute; selected: boo
         sx={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: selected ? 700 : 500, color: selected ? NAVY : '#a9dfff' }}
       >
         {selected ? (
-          'Showing'
+          // clicking again goes back to all the stops
+          <>
+            <ArrowBackSharpIcon aria-hidden sx={{ fontSize: 18, mr: 0.5 }} />
+            Back
+          </>
         ) : (
           // points toward the map, where the places show up
           <ArrowForwardSharpIcon titleAccess="See places" sx={{ fontSize: 20 }} />
@@ -117,6 +122,15 @@ type StopSectionProps = {
 
 // A stop's heading with its buses below. Clicking the heading hides or shows the buses; the bus whose
 // places are showing stays visible either way.
+// What loadDownstreamPlaces needs to show a bus's places from a stop
+const selectionFor = (stop: BusStop, r: BusRoute) => ({
+  stopId: stop.id,
+  routeId: r.route_id,
+  routeShortName: r.route_short_name,
+  route: r,
+  stopName: stop.name,
+})
+
 function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps) {
   const { downstream, loadDownstreamPlaces, clearPlaces } = usePlaces()
   const isSelected = (r: BusRoute) => downstream?.stopId === stop.id && downstream?.routeId === r.route_id
@@ -163,11 +177,7 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
               route={r}
               selected={isSelected(r)}
               // clicking the bus that's already showing deselects it
-              onClick={() =>
-                isSelected(r)
-                  ? clearPlaces()
-                  : loadDownstreamPlaces({ stopId: stop.id, routeId: r.route_id, routeShortName: r.route_short_name, route: r, stopName: stop.name })
-              }
+              onClick={() => (isSelected(r) ? clearPlaces() : loadDownstreamPlaces(selectionFor(stop, r)))}
             />
           ))}
         </Stack>
@@ -178,7 +188,8 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
 
 export default function BusStopsList() {
   const { stops, loading, highlightedStopId, setHighlightedStopId } = useBusStops()
-  // When a stop is clicked on the map: scroll its section to the top of the panel and flash it
+  const { loadDownstreamPlaces } = usePlaces()
+  // When a stop is clicked on the map: scroll its section to the top of the panel, flash it and select its first bus
   const { cardRef, showSpacer } = useScrollToCard(highlightedStopId, clearHighlight, loading)
 
   // The switch collapses every stop; headings clicked since then are the exceptions
@@ -198,6 +209,9 @@ export default function BusStopsList() {
   function clearHighlight() {
     // open the stop picked on the map so its buses can be seen
     if (highlightedStopId && isCollapsed(highlightedStopId)) toggleStop(highlightedStopId)
+    const stop = stops.find((s) => s.id === highlightedStopId)
+    const firstRoute = stop && uniqueRoutes(stop)[0]
+    if (firstRoute) loadDownstreamPlaces(selectionFor(stop, firstRoute))
     setHighlightedStopId(null)
   }
 

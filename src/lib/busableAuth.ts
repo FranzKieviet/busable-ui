@@ -6,6 +6,7 @@
 //   BUSABLE_AUTH_TOKEN_URL  e.g. https://xxxx.execute-api.us-west-2.amazonaws.com/oauth2/token
 //   BUSABLE_AUTH_USERNAME   the service user's email
 //   BUSABLE_AUTH_PASSWORD
+// For local development, BUSABLE_ACCESS_TOKEN in .env.local can hold a ready-made token instead.
 
 type TokenResponse = {
   access_token: string
@@ -21,14 +22,22 @@ let refreshToken: string | null = null
 let expiresAt = 0
 let pending: Promise<string> | null = null
 
+// A pasted token can't be renewed, so it's never used outside development
+function devToken(): string | undefined {
+  return process.env.NODE_ENV === 'development' ? process.env.BUSABLE_ACCESS_TOKEN : undefined
+}
+
 export function isAuthConfigured(): boolean {
   return Boolean(
+    devToken() ||
     process.env.BUSABLE_AUTH_TOKEN_URL && process.env.BUSABLE_AUTH_USERNAME && process.env.BUSABLE_AUTH_PASSWORD,
   )
 }
 
 /** Returns a cached access token, getting a new one when it is close to expiring. */
 export async function getAccessToken(): Promise<string> {
+  const pasted = devToken()
+  if (pasted) return pasted
   if (accessToken && Date.now() < expiresAt) return accessToken
   // Concurrent requests share one token fetch
   pending ??= fetchToken().finally(() => {

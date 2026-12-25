@@ -197,7 +197,9 @@ export default function AddressSearch({
       const promises: Promise<any>[] = []
       const shouldRefreshStops = mode === 'stops' || mode === 'both'
       const shouldRefreshPlaces = mode === 'places' || mode === 'both'
-      if (shouldRefreshStops && refreshStops) promises.push(refreshStops({ lat: latNum, lon: lonNum }))
+      // the route showing starts at one of the old address's stops
+      if (shouldRefreshStops) clearPlaces()
+      if (shouldRefreshStops && refreshStops) promises.push(refreshStops({ lat: latNum, lon: lonNum, label: sel.label }))
       if (shouldRefreshPlaces && refreshPlaces) promises.push(refreshPlaces({ lat: latNum, lon: lonNum }))
       if (promises.length > 0) await Promise.allSettled(promises)
     }

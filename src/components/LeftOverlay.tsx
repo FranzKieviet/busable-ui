@@ -30,8 +30,8 @@ export default function LeftOverlay({ collapsed, onToggleCollapsed }: Props) {
     if (loadedFromUrl.current || !refreshStops) return
     if (!params.has('lat') || !params.has('lon') || !Number.isFinite(initialLat) || !Number.isFinite(initialLon)) return
     loadedFromUrl.current = true
-    refreshStops({ lat: initialLat, lon: initialLon })
-  }, [initialLat, initialLon, params, refreshStops])
+    refreshStops({ lat: initialLat, lon: initialLon, label: initialQuery })
+  }, [initialLat, initialLon, initialQuery, params, refreshStops])
 
   return (
     <OverlayBox
