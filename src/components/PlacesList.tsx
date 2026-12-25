@@ -1,15 +1,16 @@
 "use client"
 
 import React from "react"
-import { Box, ButtonBase, CircularProgress, Link, Stack, Typography } from "@mui/material"
+import { Box, Button, ButtonBase, CircularProgress, Link, Stack, Typography } from "@mui/material"
 import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined"
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus"
 import { usePlaces } from "@/context/PlacesContext"
 import type { Place } from "@/context/PlacesContext"
 import { useBusStops } from "@/context/BusStopsContext"
 import { PLACE_CATEGORY_BY_ID } from "@/lib/placeCategories"
-import { formatDistance, formatMinutes, groupByStop, rideSegment, SEGMENT_MIN, segmentOpacity } from "@/lib/trip"
+import { formatDistance, formatMinutes, groupByStop, hiddenText, NEAR_START_M, rideSegment, SEGMENT_MIN, segmentOpacity } from "@/lib/trip"
 import type { StopGroup } from "@/lib/trip"
 import type { WalkingRoute } from "@/lib/walkingRoute"
 import { NAVY } from "@/theme"
@@ -157,7 +158,7 @@ function walkText({ timeSec, distanceM, estimated }: WalkingRoute) {
 
 // The ride as a dotted line: where you get on, then each stop with the places near it
 export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }) {
-  const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace } = usePlaces()
+  const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace, hiddenStopIds, hiddenPlaceCount, setHideNearStops } = usePlaces()
   const { searchedLocation } = useBusStops()
   // When a place is clicked on the map: scroll to it in the panel and flash it
   const { cardRef, showSpacer } = useScrollToCard(highlightedPlaceId, clearHighlight, loading)
@@ -166,8 +167,8 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
     setHighlightedPlaceId(null)
   }
 
-  // Nothing near the first stops, but there may be farther along
-  if (loading || (places.length === 0 && loadingMore)) {
+  // Nothing to show near the first stops, but there may be farther along
+  if (loading || (visiblePlaces.length === 0 && loadingMore)) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
         <CircularProgress size={28} />
@@ -186,10 +187,25 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
     )
   }
 
+  // Short rides can end before getting far enough from the start
+  if (places.every((p) => p.closestStopId && hiddenStopIds.has(p.closestStopId))) {
+    return (
+      <Stack spacing={1.5} sx={{ alignItems: 'center', py: 4, color: 'text.secondary', textAlign: 'center' }}>
+        <VisibilityOffIcon sx={{ fontSize: 36, opacity: 0.6 }} />
+        <Typography variant="body2">
+          {`${hiddenPlaceCount} ${hiddenPlaceCount === 1 ? 'place is' : 'places are'} hidden, because this ride stays within ${formatDistance(NEAR_START_M)} of the start and you could walk instead.`}
+        </Typography>
+        <Button size="small" variant="outlined" onClick={() => setHideNearStops(false)} sx={{ textTransform: 'none', fontWeight: 600 }}>
+          Show them anyway
+        </Button>
+      </Stack>
+    )
+  }
+
   if (visiblePlaces.length === 0) {
     return (
       <Typography variant="body2" sx={{ py: 4, color: 'text.secondary', textAlign: 'center' }}>
-        No places match the selected categories.
+        No places match the filter.
       </Typography>
     )
   }
@@ -228,6 +244,17 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
                 <Typography sx={{ flexShrink: 0, fontSize: 12, color: 'text.secondary' }}>{walkText(walkToStop)}</Typography>
               )}
             </Box>
+          </Box>
+        )}
+        {hiddenStopIds.size > 0 && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: `${RAIL + 10}px`, mb: 2, pl: 1.25, pr: 0.5, py: 0.75, borderRadius: 2, border: '1px dashed rgba(255,255,255,0.4)' }}>
+            <VisibilityOffIcon aria-hidden sx={{ flexShrink: 0, fontSize: 18, color: 'text.secondary' }} />
+            <Typography sx={{ flex: 1, fontSize: 12, lineHeight: 1.4 }}>
+              {`${hiddenText(hiddenStopIds.size, hiddenPlaceCount)}, since you could walk there.`}
+            </Typography>
+            <Button size="small" onClick={() => setHideNearStops(false)} sx={{ flexShrink: 0, minWidth: 0, textTransform: 'none', fontWeight: 700 }}>
+              Show
+            </Button>
           </Box>
         )}
         {[...segments].map(([segment, groups]) => (

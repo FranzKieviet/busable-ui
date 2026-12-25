@@ -26,8 +26,19 @@ export function segmentOpacity(segment: number) {
   return segment === 0 ? 1 : Math.max(0.35, 0.9 - 0.2 * segment)
 }
 
+// Stops this close to where you start, in a straight line, are hidden by default: you could walk there instead
+export const NEAR_START_M = 1500
+
 export function formatDistance(m: number) {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`
+}
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+// "7 stops and 293 places within 1.5 km are hidden"
+export function hiddenText(stops: number, places: number) {
+  const what = places > 0 ? `${count(stops, 'stop')} and ${count(places, 'place')}` : count(stops, 'stop')
+  return `${what} within ${formatDistance(NEAR_START_M)} ${stops + places === 1 ? 'is' : 'are'} hidden`
 }
 
 export function formatMinutes(min: number) {

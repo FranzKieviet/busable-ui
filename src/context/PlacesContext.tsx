@@ -6,7 +6,7 @@ import type { BusRoute } from './BusStopsContext'
 import logger, { getLogger } from '@/lib/logger'
 import { PLACE_CATEGORIES, categorizePlace } from '@/lib/placeCategories'
 import type { PlaceCategoryId } from '@/lib/placeCategories'
-import { haversineM, SEGMENT_MIN } from '@/lib/trip'
+import { haversineM, NEAR_START_M, SEGMENT_MIN } from '@/lib/trip'
 import { useWalkingRoute } from '@/lib/useWalkingRoute'
 import type { WalkingRoute } from '@/lib/walkingRoute'
 
@@ -56,7 +56,14 @@ type Ctx = {
   // category filter: which of the 8 major categories are shown (all on by default)
   enabledCategories: Set<PlaceCategoryId>
   toggleCategory: (id: PlaceCategoryId) => void
-  // `places` narrowed to the enabled categories — what the panel and map display
+  // stop filter: whether stops within NEAR_START_M of the start are left out, with their places (on by default)
+  hideNearStops: boolean
+  setHideNearStops: (hide: boolean) => void
+  // the stops that filter leaves out right now
+  hiddenStopIds: Set<string>
+  // how many places are near those stops
+  hiddenPlaceCount: number
+  // `places` narrowed by the stop filter and to the enabled categories — what the panel and map display
   visiblePlaces: Place[]
   // place picked on the map that the list should scroll to and flash; cleared once handled
   highlightedPlaceId: string | null
@@ -151,6 +158,8 @@ async function fetchDownstreamPage(selection: DownstreamSelection, distance: num
   }
 }
 
+const NO_STOPS = new Set<string>()
+
 //Create the context (solves the problem of prop drilling)
 const PlacesContext = createContext<Ctx | undefined>(undefined)
 
@@ -167,13 +176,25 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   const [enabledCategories, setEnabledCategories] = useState<Set<PlaceCategoryId>>(
     () => new Set(PLACE_CATEGORIES.map((c) => c.id)),
   )
-  const visiblePlaces = places.filter((p) => enabledCategories.has(p.group))
+  const [hideNearStops, setHideNearStopsState] = useState(true)
+  const start = downstream?.start ?? downstream?.stopCoords
+  const nearStopIds = start ? new Set(downstreamStops.filter((s) => haversineM(start, s.coords) <= NEAR_START_M).map((s) => s.id)) : NO_STOPS
+  const hiddenStopIds = hideNearStops ? nearStopIds : NO_STOPS
+  const placesAtShownStops = places.filter((p) => !(p.closestStopId && hiddenStopIds.has(p.closestStopId)))
+  const hiddenPlaceCount = places.length - placesAtShownStops.length
+  const visiblePlaces = placesAtShownStops.filter((p) => enabledCategories.has(p.group))
   const [highlightedPlaceId, setHighlightedPlaceId] = useState<string | null>(null)
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null)
   const selectedPlace = places.find((p) => p.id === selectedPlaceId) ?? null
   const togglePlace = useCallback((id: string) => setSelectedPlaceId((selected) => (selected === id ? null : id)), [])
   const selectedPlaceStop = selectedPlace && downstreamStops.find((s) => s.id === selectedPlace.closestStopId)
   const walkToPlace = useWalkingRoute(selectedPlaceStop?.coords, selectedPlace?.coords)
+
+  function setHideNearStops(hide: boolean) {
+    // Hiding the selected place's stop deselects it
+    if (hide && selectedPlace?.closestStopId && nearStopIds.has(selectedPlace.closestStopId)) setSelectedPlaceId(null)
+    setHideNearStopsState(hide)
+  }
 
   function toggleCategory(id: PlaceCategoryId) {
     // Hiding the selected place's type deselects it
@@ -298,7 +319,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   }, [busSearchedLocation])
 
   return (
-    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, loadingMore, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, walkToStop, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace }}>
+    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, loadingMore, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, walkToStop, clearPlaces, enabledCategories, toggleCategory, hideNearStops, setHideNearStops, hiddenStopIds, hiddenPlaceCount, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace }}>
       {children}
     </PlacesContext.Provider>
   )

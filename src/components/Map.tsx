@@ -4,15 +4,18 @@ import { useRef, useEffect, useState } from "react"
 import { useBusStops } from "@/context/BusStopsContext"
 import { usePlaces } from "@/context/PlacesContext"
 import type { Place } from "@/context/PlacesContext"
+import { Box, Button } from "@mui/material"
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { getLogger } from '@/lib/logger'
-import { addRouteStop, addSelectedPlaceMarker, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
+import { addHiddenStop, addRouteStop, addSelectedPlaceMarker, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
 import { BLANK_STYLE, MAP_STYLE_URL, MAP_WORKER_URL, simplifyStyle } from '@/lib/mapStyle'
-import { fitSearchArea, showNearbyStops } from '@/lib/nearbyStopsMap'
+import { drawArea, fitSearchArea, showNearbyStops } from '@/lib/nearbyStopsMap'
 import { showPlaces } from '@/lib/placesMap'
 import { shortStopNames, smoothLine } from '@/lib/routeMap'
-import { rideSegment, segmentOpacity } from '@/lib/trip'
+import { hiddenText, NEAR_START_M, rideSegment, segmentOpacity } from '@/lib/trip'
+import { NAVY } from '@/theme'
 import { routeColor } from './RouteBadge'
 
 type Props = {
@@ -47,7 +50,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   const hadRouteRef = useRef(false)
   const { stops, searchedLocation, searchedLabel, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
-  const { visiblePlaces: places, setHighlightedPlaceId, selectedPlace, togglePlace, downstream, downstreamStops, walkToStop, walkToPlace } = usePlaces()
+  const { visiblePlaces: places, setHighlightedPlaceId, selectedPlace, togglePlace, downstream, downstreamStops, hiddenStopIds, hiddenPlaceCount, setHideNearStops, walkToStop, walkToPlace } = usePlaces()
   const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY
 
 
@@ -202,6 +205,11 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
       from = to
     }
     rideStops.forEach((s, i) => {
+      // The line still passes through the stops that are filtered out
+      if (hiddenStopIds.has(s.id)) {
+        if (!selectedPlace) markersRef.current[`${DOWNSTREAM_PREFIX}${s.id}`] = addHiddenStop(map, s.coords, s.name)
+        return
+      }
       const ride = s.travelTimeSec != null ? ` · ${Math.max(1, Math.round(s.travelTimeSec / 60))} min ride` : ''
       const marker = addRouteStop(map, s.coords, { label: names[i], popupText: `${s.name}${ride}`, color })
       marker.setOpacity(opacityOf(s))
@@ -244,7 +252,16 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
       map.off('zoom', updateLabels)
       map.off('moveend', updateLabels)
     }
-  }, [downstream, downstreamStops, selectedPlace])
+  }, [downstream, downstreamStops, hiddenStopIds, selectedPlace])
+
+  // The area whose stops are filtered out, so it doesn't look like there's nothing there
+  const showHiddenArea = hiddenStopIds.size > 0 && !selectedPlace
+  useEffect(() => {
+    const map = mapRef.current
+    const center = downstream?.start ?? downstream?.stopCoords
+    if (!map || !center || !showHiddenArea) return
+    return drawArea(map, center, NEAR_START_M, { fill: 'rgba(71,85,105,0.13)', stroke: '#64748b', strokeWidth: '1.5', strokeDasharray: '4 5' })
+  }, [downstream, showHiddenArea])
 
   // The searched address, which stays on the map with the picked route
   useEffect(() => {
@@ -303,6 +320,21 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
         ref={mapEl}
         style={{ width: '100%', height: '100vh', minHeight: 300, borderRadius: 0 }}
       />
+      {showHiddenArea && (
+        // Centered in the part of the map beside the panel
+        <Box sx={{ position: 'absolute', bottom: 24, left: leftInset, right: 0, px: { xs: 6, md: 11 }, display: 'flex', justifyContent: 'center', pointerEvents: 'none', zIndex: 5 }}>
+          <Box
+            role="status"
+            sx={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 1, pl: 1.75, pr: 0.75, py: 0.5, borderRadius: 5, bgcolor: '#fff', color: NAVY, boxShadow: '0 4px 14px rgba(0,0,0,0.25)', fontSize: 14, fontWeight: 600, lineHeight: 1.3 }}
+          >
+            <VisibilityOffIcon aria-hidden sx={{ fontSize: 18 }} />
+            {hiddenText(hiddenStopIds.size, hiddenPlaceCount)}
+            <Button size="small" onClick={() => setHideNearStops(false)} sx={{ flexShrink: 0, textTransform: 'none', fontWeight: 700, borderRadius: 5, color: '#0b5cad' }}>
+              Show
+            </Button>
+          </Box>
+        </Box>
+      )}
       {!loaded && !error && (
         <div style={{ position: 'absolute', left: 12, top: 12, background: 'rgba(255,255,255,0.9)', padding: 8, borderRadius: 6 }}>
           Loading map...

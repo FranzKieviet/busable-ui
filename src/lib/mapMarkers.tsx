@@ -215,6 +215,13 @@ export function addRouteStop(map: any, coords: Point, { label, popupText, color,
   return addMarker(map, el, coords, popupText, size / 2 + 3)
 }
 
+// Stop on the route that's filtered out: a small faint dot, so it's clear there is a stop there
+export function addHiddenStop(map: any, coords: Point, name: string) {
+  const el = circle(9, 'white', '2px solid #7c8598', `${name} (hidden by the filter)`)
+  Object.assign(el.style, { cursor: 'default', zIndex: '1' })
+  return new (maplibregl as any).Marker({ element: el, opacity: '0.75' }).setLngLat(coords).addTo(map)
+}
+
 /**
  * Returns a function that puts each stop's name on its right, or on its left if it would run past
  * `rightEdge`, and hides names that would cover one already shown, e.g. when zoomed out. Markers are in

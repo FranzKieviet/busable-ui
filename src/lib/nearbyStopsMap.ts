@@ -20,6 +20,15 @@ function offsetPoint([lon, lat]: Point, eastM: number, northM: number): Point {
   return [lon + eastM / (mPerDegree * Math.cos((lat * Math.PI) / 180)), lat + northM / mPerDegree]
 }
 
+// Draws a circle around a point under the markers; returns a function that removes it
+export function drawArea(map: any, center: Point, radiusM: number, style: Partial<CSSStyleDeclaration>): () => void {
+  const ring = Array.from({ length: 97 }, (_, i) => {
+    const angle = (i / 96) * 2 * Math.PI
+    return offsetPoint(center, radiusM * Math.sin(angle), radiusM * Math.cos(angle))
+  })
+  return drawPath(map, ring, style)
+}
+
 // Move the map so the whole search area is visible
 export function fitSearchArea(map: any, center: Point) {
   const bounds = new (maplibregl as any).LngLatBounds(
@@ -77,11 +86,7 @@ type NearbyOptions = {
  * Returns a function that removes it all.
  */
 export function showNearbyStops(map: any, { center, name, stops, onPick }: NearbyOptions): () => void {
-  const ring = Array.from({ length: 97 }, (_, i) => {
-    const angle = (i / 96) * 2 * Math.PI
-    return offsetPoint(center, SEARCH_RADIUS_M * Math.sin(angle), SEARCH_RADIUS_M * Math.cos(angle))
-  })
-  const removeRing = drawPath(map, ring, { fill: 'rgba(30,58,138,0.07)', stroke: STOP_BLUE, strokeWidth: '1.25', strokeDasharray: '3 4' })
+  const removeRing = drawArea(map, center, SEARCH_RADIUS_M, { fill: 'rgba(30,58,138,0.07)', stroke: STOP_BLUE, strokeWidth: '1.25', strokeDasharray: '3 4' })
 
   const caption = document.createElement('div')
   caption.textContent = `Stops within ${SEARCH_RADIUS_M} m`

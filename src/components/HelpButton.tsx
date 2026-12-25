@@ -14,7 +14,7 @@ import HelpTip from "./HelpTip"
 const STEPS: { title: string; text: string }[] = [
   { title: 'Search for an address', text: 'Use the search bar to see the transit stops within 500 m of it. Busable covers California.' },
   { title: 'Pick a bus or train', text: 'Choose a line under a stop, or click a stop on the map. Its route appears on the map.' },
-  { title: 'Browse the places', text: 'The Places tab lists what’s near each stop on the way, with the ride time and the walk. Use Filter to choose the types you want.' },
+  { title: 'Browse the places', text: 'The Places tab lists what’s near each stop on the way, with the ride time and the walk. Stops within 1.5 km of you are left out, since you could walk. Use Filter to change that or choose types.' },
   { title: 'Go there', text: 'Click a place to see the walk to it from the stop, or open Google Maps for directions.' },
 ]
 
