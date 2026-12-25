@@ -2,9 +2,10 @@ import "./globals.css";
 import { Geist } from "next/font/google";
 import type { Metadata } from "next";
 import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
+import FranzLink from "@/components/FranzLink";
 import ThemeRegistry from "@/components/ThemeRegistry";
 
-// Browser tab title; the favicon comes from app/favicon.ico
+// Browser tab title; the tab icon comes from app/icon.svg, with favicon.ico for browsers without SVG icons
 export const metadata: Metadata = {
   title: "Busable",
 };
@@ -31,7 +32,10 @@ export default function RootLayout({
         {/* Collects MUI's styles into the <head> while rendering on the server. Without it they're written
             between elements, which React can report as a hydration mismatch. */}
         <AppRouterCacheProvider>
-          <ThemeRegistry>{children}</ThemeRegistry>
+          <ThemeRegistry>
+            {children}
+            <FranzLink />
+          </ThemeRegistry>
         </AppRouterCacheProvider>
       </body>
     </html>
