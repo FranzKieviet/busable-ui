@@ -6,6 +6,9 @@ import type { BusRoute } from './BusStopsContext'
 import logger, { getLogger } from '@/lib/logger'
 import { PLACE_CATEGORIES, categorizePlace } from '@/lib/placeCategories'
 import type { PlaceCategoryId } from '@/lib/placeCategories'
+import { haversineM } from '@/lib/trip'
+import { fetchWalkingRoute } from '@/lib/walkingRoute'
+import type { WalkingRoute } from '@/lib/walkingRoute'
 
 export type Place = {
   id: string
@@ -26,16 +29,6 @@ export type Place = {
   stopsFromOrigin?: number
 }
 
-// Straight-line distance in meters between two [lon, lat] points
-function haversineM([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
-  const R = 6371000
-  const toRad = (d: number) => (d * Math.PI) / 180
-  const dLat = toRad(lat2 - lat1)
-  const dLon = toRad(lon2 - lon1)
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
-  return 2 * R * Math.asin(Math.sqrt(a))
-}
-
 //Shape of the context value
 type Ctx = {
   places: Place[]
@@ -54,6 +47,8 @@ type Ctx = {
   downstream: DownstreamSelection | null
   // stops along the selected route after the boarding stop, in route order
   downstreamStops: DownstreamStop[]
+  // the walk from the searched address to the boarding stop, once it's known
+  walkToStop: WalkingRoute | null
   // empty the places, forget the selected route and cancel any in-flight downstream request
   clearPlaces: () => void
   // category filter: which of the 8 major categories are shown (all on by default)
@@ -77,6 +72,9 @@ export type DownstreamSelection = {
   routeShortName?: string
   route?: BusRoute
   stopName?: string
+  // where the walk to the stop starts (the searched address) and ends, as [lon, lat]
+  start?: [number, number] | null
+  stopCoords?: [number, number]
 }
 
 export type DownstreamStop = {
@@ -107,6 +105,9 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   const log = getLogger('PlacesProvider')
   const [downstream, setDownstream] = useState<DownstreamSelection | null>(null)
   const [downstreamStops, setDownstreamStops] = useState<DownstreamStop[]>([])
+  // Kept with the selection it's for, so the previous stop's walk is never shown for a new one
+  const [walk, setWalk] = useState<{ selection: DownstreamSelection; route: WalkingRoute } | null>(null)
+  const walkToStop = downstream && walk?.selection === downstream ? walk.route : null
   const [enabledCategories, setEnabledCategories] = useState<Set<PlaceCategoryId>>(
     () => new Set(PLACE_CATEGORIES.map((c) => c.id)),
   )
@@ -191,6 +192,20 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  // Look up the walk to each boarding stop picked
+  useEffect(() => {
+    if (!downstream?.start || !downstream.stopCoords) return
+    const request = new AbortController()
+    fetchWalkingRoute(downstream.start, downstream.stopCoords, request.signal)
+      .then((route) => {
+        if (!request.signal.aborted) setWalk({ selection: downstream, route })
+      })
+      .catch((err) => {
+        if (!request.signal.aborted) getLogger('PlacesProvider').warn('walking route failed', err)
+      })
+    return () => request.abort()
+  }, [downstream])
+
   async function refreshPlaces(opts?: { lat?: number; lon?: number }) {
     setLoading(true)
     log.debug('refreshPlaces called with', opts)
@@ -257,7 +272,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   }, [busSearchedLocation])
 
   return (
-    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, focusedPlace, focusPlace }}>
+    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, walkToStop, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, focusedPlace, focusPlace }}>
       {children}
     </PlacesContext.Provider>
   )

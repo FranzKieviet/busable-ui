@@ -6,7 +6,7 @@ import { usePlaces } from "@/context/PlacesContext"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { getLogger } from '@/lib/logger'
-import { addRouteStop, drawPath, labelArranger } from '@/lib/mapMarkers'
+import { addRouteStop, addStartMarker, drawPath, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
 import { BLANK_STYLE, MAP_STYLE_URL, MAP_WORKER_URL, simplifyStyle } from '@/lib/mapStyle'
 import { fitSearchArea, showNearbyStops } from '@/lib/nearbyStopsMap'
 import { showPlaces } from '@/lib/placesMap'
@@ -19,6 +19,9 @@ type Props = {
   // px on the left covered by the side panel; the map centers things in the rest
   leftInset?: number
 }
+
+// "Oori Rice Triangles, 2177 Shattuck Avenue, Berkeley" -> "Oori Rice Triangles"
+const startName = (label?: string) => label?.split(',')[0] || 'Your address'
 
 const DOWNSTREAM_PREFIX = 'down:'
 const PLACE_ZOOM = 17
@@ -36,7 +39,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   const hadRouteRef = useRef(false)
   const { stops, searchedLocation, searchedLabel, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
-  const { visiblePlaces: places, setHighlightedPlaceId, focusedPlace, downstream, downstreamStops } = usePlaces()
+  const { visiblePlaces: places, setHighlightedPlaceId, focusedPlace, downstream, downstreamStops, walkToStop } = usePlaces()
   const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY
 
 
@@ -99,8 +102,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     if (!map || !searchedLocation || downstream || places.length > 0) return
     return showNearbyStops(map, {
       center: searchedLocation,
-      // "Oori Rice Triangles, 2177 Shattuck Avenue, Berkeley" -> "Oori Rice Triangles"
-      name: searchedLabel?.split(',')[0] || 'Your address',
+      name: startName(searchedLabel),
       stops,
       onPick: setHighlightedStopId,
     })
@@ -177,15 +179,18 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     map.on('zoom', updateLabels)
     map.on('moveend', updateLabels)
 
-    // Show the whole trip: boarding stop (if it's in the nearby list) plus every downstream stop
+    // Show the whole trip: the address, the boarding stop (if it's in the nearby list) and every downstream stop
     try {
-      const bounds = points.reduce(
+      const bounds = [...points, ...(downstream.start ? [downstream.start] : [])].reduce(
         (b, p) => b.extend(p),
         new (maplibregl as any).LngLatBounds(points[0], points[0]),
       )
       // More room on the right, where the stops' names are, and on small screens below the address search
-      const top = map.getContainer().clientWidth < 900 ? 140 : 100
-      map.fitBounds(bounds, { padding: { top, bottom: 80, left: 50, right: 150 }, maxZoom: 16 })
+      const small = map.getContainer().clientWidth < 900
+      const top = small ? 140 : 100
+      // the start's callout is longer than a stop's name
+      const right = downstream.start && !small ? 260 : 150
+      map.fitBounds(bounds, { padding: { top, bottom: 80, left: 50, right }, maxZoom: 16 })
     } catch (err) {
       getLogger('Map').warn('fitBounds for downstream stops failed', err)
     }
@@ -197,6 +202,28 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
       map.off('moveend', updateLabels)
     }
   }, [downstream, downstreamStops])
+
+  // The searched address, which stays on the map with the picked route
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !downstream?.start) return
+    const start = addStartMarker(map, downstream.start, startName(searchedLabel))
+    const inTheWay = [...(downstream.stopCoords ? [downstream.stopCoords] : []), ...downstreamStops.map((s) => s.coords)]
+    const placeCallout = () => start.placeCallout(inTheWay)
+    placeCallout()
+    map.on('moveend', placeCallout)
+    return () => {
+      map.off('moveend', placeCallout)
+      start.remove()
+    }
+  }, [downstream, downstreamStops, searchedLabel])
+
+  // The walk from there to the boarding stop, as a dotted line along the streets
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !walkToStop || walkToStop.path.length === 0) return
+    return drawPath(map, walkToStop.path, { stroke: STOP_BLUE, strokeWidth: '5', strokeDasharray: '0 9' })
+  }, [walkToStop])
 
   // Place picked in the list: move to it, close enough that it isn't merged with its neighbors, and show its name
   useEffect(() => {

@@ -10,6 +10,7 @@ import { useBusStops } from "@/context/BusStopsContext"
 import { PLACE_CATEGORY_BY_ID } from "@/lib/placeCategories"
 import { formatDistance, formatMinutes, groupByStop } from "@/lib/trip"
 import type { StopGroup } from "@/lib/trip"
+import type { WalkingRoute } from "@/lib/walkingRoute"
 import { NAVY } from "@/theme"
 import { routeColor } from "./RouteBadge"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
@@ -134,9 +135,15 @@ function rideText({ stopsFromOrigin: stops, travelTimeSec }: StopGroup) {
   ].filter(Boolean).join(' · ')
 }
 
+// "4 min walk · 320 m", or "about 4 min walk" when it's only an estimate
+function walkText({ timeSec, distanceM, path }: WalkingRoute) {
+  const time = `${formatMinutes(Math.max(1, Math.round(timeSec / 60)))} walk`
+  return path.length > 0 ? `${time} · ${formatDistance(distanceM)}` : `about ${time}`
+}
+
 // The ride as a dotted line: where you get on, then each stop with the places near it
 export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }) {
-  const { places, visiblePlaces, loading, downstream, downstreamStops, highlightedPlaceId, setHighlightedPlaceId, focusPlace } = usePlaces()
+  const { places, visiblePlaces, loading, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, focusPlace } = usePlaces()
   const { searchedLocation } = useBusStops()
   // When a place is clicked on the map: scroll to it in the panel and flash it
   const { cardRef, showSpacer } = useScrollToCard(highlightedPlaceId, clearHighlight, loading)
@@ -194,7 +201,12 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
           <Box sx={{ position: 'relative', pl: `${RAIL + 10}px`, mb: 2 }}>
             <StopDot color={color} boarding />
             <Typography sx={{ fontSize: 12, lineHeight: 1.2, color: 'text.secondary' }}>Get on</Typography>
-            <Typography sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{downstream.stopName ?? 'Your stop'}</Typography>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
+              <Typography sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{downstream.stopName ?? 'Your stop'}</Typography>
+              {walkToStop && (
+                <Typography sx={{ flexShrink: 0, fontSize: 12, color: 'text.secondary' }}>{walkText(walkToStop)}</Typography>
+              )}
+            </Box>
           </Box>
         )}
         {groupByStop(visiblePlaces, downstreamStops.map((s) => s.id)).map((group) => (
