@@ -184,22 +184,27 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     }
     if (downstreamStops.length === 0) return
 
+    // With a place selected, only the ride to its stop is shown, solid however long it is
+    const alightAt = selectedPlace ? downstreamStops.findIndex((s) => s.id === selectedPlace.closestStopId) : -1
+    const rideStops = alightAt < 0 ? downstreamStops : downstreamStops.slice(0, alightAt + 1)
+    const opacityOf = (s: { travelTimeSec?: number }) => String(alightAt < 0 ? segmentOpacity(rideSegment(s.travelTimeSec)) : 1)
+
     // One line per segment of the ride, each starting where the one before it ends
     const removeLines: (() => void)[] = []
-    for (let from = 0; from < downstreamStops.length; ) {
-      const segment = rideSegment(downstreamStops[from].travelTimeSec)
-      const next = downstreamStops.findIndex((s, i) => i > from && rideSegment(s.travelTimeSec) !== segment)
-      const to = next < 0 ? downstreamStops.length : next
-      const start = from > 0 ? downstreamStops[from - 1].coords : origin?.coords
-      const line = [...(start ? [start] : []), ...downstreamStops.slice(from, to).map((s) => s.coords)]
+    for (let from = 0; from < rideStops.length; ) {
+      const segment = rideSegment(rideStops[from].travelTimeSec)
+      const next = rideStops.findIndex((s, i) => i > from && rideSegment(s.travelTimeSec) !== segment)
+      const to = next < 0 ? rideStops.length : next
+      const start = from > 0 ? rideStops[from - 1].coords : origin?.coords
+      const line = [...(start ? [start] : []), ...rideStops.slice(from, to).map((s) => s.coords)]
       const arriving = drawnCount > 0 && from >= drawnCount
-      removeLines.push(drawPath(map, smoothLine(line), { stroke: color, strokeWidth: '5', opacity: String(segmentOpacity(segment)) }, arriving))
+      removeLines.push(drawPath(map, smoothLine(line), { stroke: color, strokeWidth: '5', opacity: opacityOf(rideStops[from]) }, arriving))
       from = to
     }
-    downstreamStops.forEach((s, i) => {
+    rideStops.forEach((s, i) => {
       const ride = s.travelTimeSec != null ? ` · ${Math.max(1, Math.round(s.travelTimeSec / 60))} min ride` : ''
       const marker = addRouteStop(map, s.coords, { label: names[i], popupText: `${s.name}${ride}`, color })
-      marker.setOpacity(String(segmentOpacity(rideSegment(s.travelTimeSec))))
+      marker.setOpacity(opacityOf(s))
       if (drawnCount > 0 && i >= drawnCount) fadeIn(marker.getElement(), ARRIVE_MS)
       markersRef.current[`${DOWNSTREAM_PREFIX}${s.id}`] = marker
       routeMarkers.push(marker)
@@ -239,7 +244,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
       map.off('zoom', updateLabels)
       map.off('moveend', updateLabels)
     }
-  }, [downstream, downstreamStops])
+  }, [downstream, downstreamStops, selectedPlace])
 
   // The searched address, which stays on the map with the picked route
   useEffect(() => {
