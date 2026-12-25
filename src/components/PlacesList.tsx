@@ -1,45 +1,21 @@
 "use client"
 
 import React from "react"
-import { Box, CircularProgress, Link, Stack, Typography } from "@mui/material"
+import { Box, ButtonBase, CircularProgress, Link, Stack, Typography } from "@mui/material"
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined"
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus"
-import DirectionsTransitIcon from "@mui/icons-material/DirectionsTransit"
-import OpenInNewIcon from "@mui/icons-material/OpenInNew"
 import { usePlaces } from "@/context/PlacesContext"
 import type { Place } from "@/context/PlacesContext"
 import { useBusStops } from "@/context/BusStopsContext"
-import type { BusRoute } from "@/context/BusStopsContext"
 import { PLACE_CATEGORY_BY_ID } from "@/lib/placeCategories"
-import { ListCard } from "./ListCard"
-import RouteBadge, { routeColor } from "./RouteBadge"
+import { formatDistance, formatMinutes, groupByStop } from "@/lib/trip"
+import type { StopGroup } from "@/lib/trip"
+import { NAVY } from "@/theme"
+import { routeColor } from "./RouteBadge"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 
-type Props = {
-  onSelect?: (p: Place) => void
-}
-
-// Average walking pace used for the walk from the stop to the place
-const WALK_M_PER_MIN = 80
-// Width of the left rail in the journey (matches the route badge)
-const RAIL = 30
-
-function formatDistance(m: number) {
-  return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`
-}
-
-function formatMinutes(min: number) {
-  if (min < 60) return `${min} min`
-  return `${Math.floor(min / 60)} h ${min % 60} min`
-}
-
-// Bus ride to the closest stop + walk from it, in whole minutes (at least 1)
-function tripTime(p: Place): { total: number; ride: number; walk: number } | null {
-  if (p.travelTimeSec == null) return null
-  const ride = p.travelTimeSec / 60
-  const walk = p.distanceToStopM != null ? p.distanceToStopM / WALK_M_PER_MIN : 0
-  return { total: Math.max(1, Math.round(ride + walk)), ride: Math.round(ride), walk: Math.round(walk) }
-}
+// Width of the dotted line's column, which the stop dots are centered in
+const RAIL = 24
 
 // Google Maps transit directions to the place. Coordinates are [lon, lat]; Google wants "lat,lng".
 // Starts from the searched address when there is one, otherwise Google uses the user's location.
@@ -49,158 +25,120 @@ function googleTransitUrl(destination: [number, number], origin?: [number, numbe
   return `https://www.google.com/maps/dir/?${params.toString()}`
 }
 
-function DirectionsLink({ place, origin }: { place: Place; origin?: [number, number] | null }) {
-  return (
-    <Link
-      href={googleTransitUrl(place.coords, origin)}
-      target="_blank"
-      rel="noopener noreferrer"
-      underline="hover"
-      // don't also trigger the card's onSelect
-      onClick={(e) => e.stopPropagation()}
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 0.5, color: '#8ad4ff', fontSize: 14 }}
-    >
-      <DirectionsTransitIcon sx={{ fontSize: 16 }} />
-      Open in Google Maps
-      <OpenInNewIcon sx={{ fontSize: 13 }} />
-    </Link>
-  )
-}
-
 // Category icon in a circle of the category's color
 function CategoryIcon({ place }: { place: Place }) {
   const { Icon, color, label } = PLACE_CATEGORY_BY_ID[place.group]
   return (
     <Box
       title={place.category ? `${label} · ${place.category.replace(/_/g, ' ')}` : label}
-      sx={{ width: 30, height: 30, borderRadius: '50%', bgcolor: color, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      sx={{ flexShrink: 0, width: 28, height: 28, borderRadius: '50%', bgcolor: color, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
     >
-      <Icon sx={{ fontSize: 17 }} />
+      <Icon sx={{ fontSize: 16 }} />
     </Box>
   )
 }
 
-const STOP_NAVY = '#1e3a8a'
-
-// Bus stop dot on the journey rail: outlined where you board, filled (like the map markers) where you get off
-function StopDot({ filled }: { filled?: boolean }) {
-  return (
-    <Box sx={{ width: RAIL, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-      <Box
-        sx={{
-          width: 22,
-          height: 22,
-          borderRadius: '50%',
-          bgcolor: filled ? STOP_NAVY : '#fff',
-          border: '2px solid',
-          borderColor: filled ? '#fff' : STOP_NAVY,
-          boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <DirectionsBusIcon sx={{ fontSize: 12, color: filled ? '#fff' : STOP_NAVY }} />
-      </Box>
-    </Box>
-  )
-}
-
-function JourneyStop({ filled, name, caption }: { filled?: boolean; name: string; caption: string }) {
-  return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-      <StopDot filled={filled} />
-      <Box sx={{ minWidth: 0 }}>
-        <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.3 }}>
-          {name}
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          {caption}
-        </Typography>
-      </Box>
-    </Stack>
-  )
-}
-
-// Stop you board at, three dots (in the route's color) for the ride, then the stop to get off at
-function Journey({ place, route, originName }: { place: Place; route: BusRoute; originName?: string }) {
-  const color = routeColor(route)
-  return (
-    <Box sx={{ mt: 1.5 }}>
-      <JourneyStop name={originName ?? 'Your stop'} caption="Get on" />
-
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Stack spacing={0.5} sx={{ width: RAIL, alignItems: 'center', py: 0.75, flexShrink: 0 }} aria-hidden>
-          {[0, 1, 2].map((i) => (
-            <Box key={i} sx={{ width: 5, height: 5, borderRadius: '50%', bgcolor: color }} />
-          ))}
-        </Stack>
-        {place.stopsFromOrigin != null && (
-          <Typography variant="caption" sx={{ color, fontWeight: 600 }}>
-            {place.stopsFromOrigin} {place.stopsFromOrigin === 1 ? 'stop' : 'stops'}
-          </Typography>
-        )}
-      </Stack>
-
-      <JourneyStop
-        filled
-        name={place.closestStopName ?? 'Nearest stop'}
-        caption={place.distanceToStopM != null ? `Get off · ${formatDistance(place.distanceToStopM)} walk` : 'Get off'}
-      />
-    </Box>
-  )
-}
-
-// Space the title leaves for the corner: route badge (up to ~44px incl. direction pip) + gap + category icon
-const CORNER_WIDTH = 86
-
-type PlaceCardProps = {
+type PlaceRowProps = {
   place: Place
-  route?: BusRoute
-  originName?: string
-  onSelect?: (p: Place) => void
-  cardRef?: (el: HTMLElement | null) => void
+  origin?: [number, number] | null
+  onClick: () => void
+  rowRef: (el: HTMLElement | null) => void
 }
 
-function PlaceCard({ place, route, originName, onSelect, cardRef }: PlaceCardProps) {
-  const trip = tripTime(place)
-  const { searchedLocation } = useBusStops()
+// Clicking anywhere on the row except the Google Maps link shows the place on the map
+function PlaceRow({ place, origin, onClick, rowRef }: PlaceRowProps) {
   return (
-    <ListCard
-      title={place.name}
-      corner={
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          {route && <RouteBadge route={route} />}
-          <CategoryIcon place={place} />
-        </Stack>
-      }
-      cornerWidth={route ? CORNER_WIDTH : 32}
-      cardRef={cardRef}
-      onClick={() => onSelect?.(place)}
+    <Box
+      component="li"
+      ref={rowRef}
+      // scrollMarginTop leaves the stop's name in view when the row is scrolled to
+      sx={{
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.25,
+        p: 0.5,
+        borderRadius: 2,
+        scrollMarginTop: '40px',
+        transition: 'background-color 150ms',
+        '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' },
+      }}
     >
-      <DirectionsLink place={place} origin={searchedLocation} />
-
-      {/* Right padding keeps the journey clear of the trip time */}
-      <Box sx={{ pr: 9 }}>{route && <Journey place={place} route={route} originName={originName} />}</Box>
-
-      {trip && (
-        <Box
-          title={`${trip.ride} min ride + ${trip.walk} min walk`}
-          sx={{ position: 'absolute', right: 16, bottom: 14, textAlign: 'right' }}
+      <CategoryIcon place={place} />
+      <Box sx={{ minWidth: 0 }}>
+        <ButtonBase
+          disableRipple
+          title="Show on map"
+          onClick={onClick}
+          sx={{
+            position: 'static',
+            display: 'block',
+            textAlign: 'left',
+            font: 'inherit',
+            fontSize: 14,
+            fontWeight: 600,
+            lineHeight: 1.3,
+            // stretches the button over the whole row; the link can't be inside it, so it sits on top
+            '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: 2 },
+            '&.Mui-focusVisible::after': { outline: '2px solid #fff', outlineOffset: -2 },
+          }}
         >
-          <Typography sx={{ fontWeight: 800, fontSize: 18, lineHeight: 1.1 }}>{formatMinutes(trip.total)}</Typography>
-          <Typography variant="caption" color="text.secondary">
-            ride + walk
-          </Typography>
-        </Box>
-      )}
-    </ListCard>
+          {place.name}
+        </ButtonBase>
+        <Typography component="div" sx={{ fontSize: 12, lineHeight: 1.4, color: 'text.secondary' }}>
+          {place.distanceToStopM != null && `${formatDistance(place.distanceToStopM)} walk · `}
+          <Link
+            href={googleTransitUrl(place.coords, origin)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Directions to ${place.name} in Google Maps`}
+            sx={{ position: 'relative', zIndex: 1, color: '#a9dfff', textDecorationColor: 'inherit' }}
+          >
+            Google Maps
+          </Link>
+        </Typography>
+      </Box>
+    </Box>
   )
 }
 
-export default function PlacesList({ onSelect }: Props) {
-  const { places, visiblePlaces, loading, downstream, highlightedPlaceId, setHighlightedPlaceId } = usePlaces()
-  // When a place is clicked on the map: scroll its card to the top of the panel and flash it
+// A stop's dot on the dotted line, like its marker on the map: yellow where you get on, ringed in the route's color after that
+function StopDot({ color, boarding }: { color: string; boarding?: boolean }) {
+  const size = boarding ? RAIL : 14
+  return (
+    <Box
+      aria-hidden
+      sx={{
+        position: 'absolute',
+        left: (RAIL - size) / 2,
+        top: boarding ? 2 : 3,
+        width: size,
+        height: size,
+        borderRadius: '50%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...(boarding ? { bgcolor: '#f6d470', color: NAVY } : { bgcolor: '#fff', border: `3px solid ${color}`, outline: '1.5px solid #fff' }),
+      }}
+    >
+      {boarding && <DirectionsBusIcon sx={{ fontSize: 15 }} />}
+    </Box>
+  )
+}
+
+// "3 stops · 2 min": how far along the ride a stop is
+function rideText({ stopsFromOrigin: stops, travelTimeSec }: StopGroup) {
+  return [
+    stops != null && `${stops} ${stops === 1 ? 'stop' : 'stops'}`,
+    travelTimeSec != null && formatMinutes(Math.max(1, Math.round(travelTimeSec / 60))),
+  ].filter(Boolean).join(' · ')
+}
+
+// The ride as a dotted line: where you get on, then each stop with the places near it
+export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }) {
+  const { places, visiblePlaces, loading, downstream, downstreamStops, highlightedPlaceId, setHighlightedPlaceId, focusPlace } = usePlaces()
+  const { searchedLocation } = useBusStops()
+  // When a place is clicked on the map: scroll to it in the panel and flash it
   const { cardRef, showSpacer } = useScrollToCard(highlightedPlaceId, clearHighlight, loading)
 
   function clearHighlight() {
@@ -219,7 +157,9 @@ export default function PlacesList({ onSelect }: Props) {
     return (
       <Stack spacing={1} sx={{ alignItems: 'center', py: 4, color: 'text.secondary', textAlign: 'center' }}>
         <StorefrontOutlinedIcon sx={{ fontSize: 36, opacity: 0.6 }} />
-        <Typography variant="body2">Pick a bus number on a stop to see places along that route.</Typography>
+        <Typography variant="body2">
+          {downstream ? 'No places found along this route.' : 'Pick a bus to see places along its route.'}
+        </Typography>
       </Stack>
     )
   }
@@ -232,19 +172,73 @@ export default function PlacesList({ onSelect }: Props) {
     )
   }
 
+  const color = downstream?.route ? routeColor(downstream.route) : '#1e3a8a'
   return (
-    <Stack spacing={1.25}>
-      {visiblePlaces.map((p) => (
-        <PlaceCard
-          key={p.id}
-          place={p}
-          route={downstream?.route}
-          originName={downstream?.stopName}
-          onSelect={onSelect}
-          cardRef={cardRef(p.id)}
-        />
-      ))}
+    <>
+      <Box
+        sx={{
+          position: 'relative',
+          // the dotted line, behind the stop dots
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            left: RAIL / 2 - 2,
+            top: 12,
+            bottom: 0,
+            width: 4,
+            background: 'radial-gradient(circle, rgba(255,255,255,0.6) 1.6px, transparent 2px) center top / 4px 9px repeat-y',
+          },
+        }}
+      >
+        {downstream && (
+          <Box sx={{ position: 'relative', pl: `${RAIL + 10}px`, mb: 2 }}>
+            <StopDot color={color} boarding />
+            <Typography sx={{ fontSize: 12, lineHeight: 1.2, color: 'text.secondary' }}>Get on</Typography>
+            <Typography sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.3 }}>{downstream.stopName ?? 'Your stop'}</Typography>
+          </Box>
+        )}
+        {groupByStop(visiblePlaces, downstreamStops.map((s) => s.id)).map((group) => (
+          <Box key={group.id} component="section" sx={{ position: 'relative', pl: `${RAIL + 10}px`, mb: 1.75 }}>
+            {/* Stays at the top while its places scroll by; the background is the panel's color, made solid */}
+            <Box
+              sx={{
+                position: 'sticky',
+                top: 0,
+                zIndex: 2,
+                display: 'flex',
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                gap: 1,
+                ml: `-${RAIL + 10}px`,
+                pl: `${RAIL + 10}px`,
+                pb: 0.5,
+                bgcolor: '#264679',
+              }}
+            >
+              <StopDot color={color} />
+              <Typography component="h3" sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.4 }}>
+                {group.name ?? 'Nearby'}
+              </Typography>
+              <Typography sx={{ flexShrink: 0, fontSize: 12, color: 'text.secondary' }}>{rideText(group)}</Typography>
+            </Box>
+            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {group.places.map((p) => (
+                <PlaceRow
+                  key={p.id}
+                  place={p}
+                  origin={searchedLocation}
+                  onClick={() => {
+                    focusPlace(p)
+                    onShowOnMap?.()
+                  }}
+                  rowRef={cardRef(p.id)}
+                />
+              ))}
+            </Box>
+          </Box>
+        ))}
+      </Box>
       {showSpacer && <Box aria-hidden sx={{ height: SCROLL_SPACER_HEIGHT }} />}
-    </Stack>
+    </>
   )
 }

@@ -1,113 +1,226 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
-import Image, { type StaticImageData } from "next/image"
-import { Box, CircularProgress, Stack, Typography } from "@mui/material"
+import Image from "next/image"
+import { Box, ButtonBase, CircularProgress, FormControlLabel, Stack, Switch, Typography } from "@mui/material"
+import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
+import ArrowForwardSharpIcon from "@mui/icons-material/ArrowForwardSharp"
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
 import DirectionsBusOutlinedIcon from "@mui/icons-material/DirectionsBusOutlined"
 import { useBusStops } from "@/context/BusStopsContext"
 import type { BusStop, BusRoute } from "@/context/BusStopsContext"
 import { usePlaces } from "@/context/PlacesContext"
-import { ListCard, CoordsLine } from "./ListCard"
-import RouteBadge, { routeKey } from "./RouteBadge"
+import { RouteCircle, routeKey } from "./RouteBadge"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 import HelpTip from "./HelpTip"
-import acTransitLogo from "@/assests/logos/ac-transit.svg"
-
-// Agency slug (from the API's `agency` field) -> logo. Add new agencies here.
-const AGENCY_LOGOS: Record<string, StaticImageData> = {
-  'ac-transit': acTransitLogo,
-}
-
-type Props = {
-  onSelect?: (s: BusStop) => void
-}
-
-// Agency logo width (logos are wide; their files are trimmed to the artwork) and the label's side padding
-const LOGO_WIDTH = 54
-const LOGO_PAD_X = 6
-// Space the route badges leave on the right for the logo label
-const LOGO_SLOT = LOGO_WIDTH + LOGO_PAD_X * 2
+import { getAgencyLogo } from "@/lib/agencyLogos"
+import { getAgencyName } from "@/lib/agencyNames"
+import { NAVY } from "@/theme"
 
 // The API can list the same route/direction more than once; show each bus number + direction once.
-// When a stop serves both directions of a route, only the outbound one is shown.
-function uniqueRoutes(routes: BusRoute[] = []): BusRoute[] {
-  const hasOutbound = new Set(routes.filter((r) => r.direction === 0).map((r) => r.route_short_name))
-  const seen = new Set<string>()
-  return routes.filter((r) => {
-    if (r.direction === 1 && hasOutbound.has(r.route_short_name)) return false
-    if (seen.has(routeKey(r))) return false
-    seen.add(routeKey(r))
-    return true
+// When a stop serves both directions of a route, only one is shown: outbound, unless that bus ends here.
+function uniqueRoutes(stop: BusStop): BusRoute[] {
+  const byLine = new Map<string, BusRoute[]>()
+  for (const r of stop.routes_served ?? []) {
+    byLine.set(r.route_short_name, [...(byLine.get(r.route_short_name) ?? []), r])
+  }
+  return [...byLine.values()].flatMap((routes) => {
+    const leaving = routes.filter((r) => r.destination !== stop.name)
+    const candidates = leaving.length > 0 ? leaving : routes
+    const outbound = candidates.find((r) => r.direction === 0)
+    if (outbound) return [outbound]
+    return [...new Map(candidates.map((r) => [routeKey(r), r])).values()]
   })
 }
 
-type CardProps = {
-  stop: BusStop
-  onSelect?: (s: BusStop) => void
-  cardRef?: (el: HTMLElement | null) => void
+const formatLines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`
+
+function formatAway(m: number) {
+  return m < 1000 ? `${Math.round(m)} m away` : `${(m / 1000).toFixed(1)} km away`
 }
 
-function BusStopCard({ stop, onSelect, cardRef }: CardProps) {
-  const routes = uniqueRoutes(stop.routes_served)
-  const agencyLogo = stop.agency ? AGENCY_LOGOS[stop.agency] : undefined
-  const { downstream, loadDownstreamPlaces } = usePlaces()
-
+function AgencyLogo({ agency }: { agency?: string }) {
+  const logo = getAgencyLogo(agency)
+  if (!logo) return null
   return (
-    <ListCard title={stop.name} cardRef={cardRef} onClick={() => onSelect?.(stop)}>
-      <CoordsLine coords={stop.coords} />
-
-      {/* Right padding keeps the badges clear of the agency logo slot */}
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, mt: 1.5, pr: `${LOGO_SLOT + 8}px`, minHeight: 30 }}>
-        {routes.map((r) => (
-          <RouteBadge
-            key={routeKey(r)}
-            route={r}
-            selected={downstream?.stopId === stop.id && downstream?.routeId === r.route_id}
-            onClick={() => loadDownstreamPlaces({ stopId: stop.id, routeId: r.route_id, routeShortName: r.route_short_name, route: r, stopName: stop.name })}
-          />
-        ))}
-      </Box>
-
-      {agencyLogo && (
-        <Box
-          sx={{
-            position: 'absolute',
-            right: 16,
-            bottom: 16,
-            display: 'flex',
-            // light label that hugs the logo so dark agency logos stay readable on the dark card
-            bgcolor: 'rgba(255,255,255,0.92)',
-            borderRadius: 1,
-            px: `${LOGO_PAD_X}px`,
-            py: '4px',
-          }}
-        >
-          <Image
-            src={agencyLogo}
-            alt={stop.agency ?? 'Transit agency'}
-            style={{ width: LOGO_WIDTH, height: 'auto', display: 'block' }}
-          />
-        </Box>
-      )}
-    </ListCard>
+    <Box
+      component="span"
+      sx={{
+        flexShrink: 0,
+        // same width for every agency so the stop names line up
+        minWidth: 66,
+        display: 'flex',
+        justifyContent: 'center',
+        // light label so dark agency logos stay readable on the dark panel
+        bgcolor: logo.darkLabel ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.92)',
+        borderRadius: 1,
+        px: '6px',
+        py: '4px',
+      }}
+    >
+      {/* decorative: the agency's name is written next to it */}
+      <Image src={logo.src} alt="" style={{ width: logo.width, height: logo.height, display: 'block' }} />
+    </Box>
   )
 }
 
-export default function BusStopsList({ onSelect }: Props) {
+// One bus at a stop: number (with a direction arrow) and where it's going. Clicking it loads the places it goes to.
+function RouteRow({ route, selected, onClick }: { route: BusRoute; selected: boolean; onClick: () => void }) {
+  return (
+    <ButtonBase
+      aria-pressed={selected}
+      onClick={onClick}
+      sx={{
+        width: '100%',
+        display: 'flex',
+        justifyContent: 'flex-start',
+        gap: 1.25,
+        py: 0.75,
+        pl: 1,
+        pr: 1.5,
+        minHeight: 46,
+        textAlign: 'left',
+        borderRadius: 2,
+        border: '1px solid',
+        borderColor: selected ? 'primary.main' : 'divider',
+        bgcolor: selected ? 'primary.main' : 'background.paper',
+        color: selected ? NAVY : 'text.primary',
+        transition: 'background-color 150ms, border-color 150ms',
+        '&:hover': { borderColor: 'primary.main' },
+        '&.Mui-focusVisible': { outline: '2px solid #fff', outlineOffset: 2 },
+      }}
+    >
+      <RouteCircle route={route} />
+      <Typography component="span" sx={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 500, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
+        {route.destination ? `to ${route.destination}` : route.route_long_name || `Route ${route.route_short_name}`}
+      </Typography>
+      <Box
+        component="span"
+        sx={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', fontSize: 12, fontWeight: selected ? 700 : 500, color: selected ? NAVY : '#a9dfff' }}
+      >
+        {selected ? (
+          // clicking again goes back to all the stops
+          <>
+            <ArrowBackSharpIcon aria-hidden sx={{ fontSize: 18, mr: 0.5 }} />
+            Back
+          </>
+        ) : (
+          // points toward the map, where the places show up
+          <ArrowForwardSharpIcon titleAccess="See places" sx={{ fontSize: 20 }} />
+        )}
+      </Box>
+    </ButtonBase>
+  )
+}
+
+type StopSectionProps = {
+  stop: BusStop
+  collapsed: boolean
+  onToggle: () => void
+  sectionRef?: (el: HTMLElement | null) => void
+}
+
+// A stop's heading with its buses below. Clicking the heading hides or shows the buses; the bus whose
+// places are showing stays visible either way.
+// What loadDownstreamPlaces needs to show a bus's places from a stop
+const selectionFor = (stop: BusStop, r: BusRoute) => ({
+  stopId: stop.id,
+  routeId: r.route_id,
+  routeShortName: r.route_short_name,
+  route: r,
+  stopName: stop.name,
+})
+
+function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps) {
+  const { downstream, loadDownstreamPlaces, clearPlaces } = usePlaces()
+  const isSelected = (r: BusRoute) => downstream?.stopId === stop.id && downstream?.routeId === r.route_id
+  const allRoutes = uniqueRoutes(stop)
+  const routes = allRoutes.filter((r) => !collapsed || isSelected(r))
+  const details = [getAgencyName(stop.agency), stop.distanceM != null && formatAway(stop.distanceM)].filter(Boolean).join(' · ')
+
+  return (
+    // Box a shade darker than the panel, grouping the stop with its buses
+    <Box ref={sectionRef} component="section" sx={{ p: 1.25, borderRadius: 3, bgcolor: 'rgba(10,31,68,0.45)', border: '1px solid', borderColor: 'divider', scrollMarginTop: '16px' }}>
+      <Box component="h3" sx={{ m: 0, font: 'inherit' }}>
+        <ButtonBase
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+          sx={{
+            width: '100%',
+            display: 'flex',
+            gap: 1.25,
+            textAlign: 'left',
+            borderRadius: 1,
+            '&.Mui-focusVisible': { outline: '2px solid #fff', outlineOffset: 2 },
+          }}
+        >
+          <AgencyLogo agency={stop.agency} />
+          <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="span" sx={{ display: 'block', fontWeight: 700, fontSize: 16, lineHeight: 1.3 }}>
+              {stop.name}
+            </Typography>
+            <Typography component="span" sx={{ display: 'block', fontSize: 13, color: 'text.secondary' }}>{details}</Typography>
+          </Box>
+          <Typography component="span" sx={{ flexShrink: 0, fontSize: 12, fontWeight: 600, color: '#a9dfff' }}>
+            {formatLines(allRoutes.length)}
+          </Typography>
+          <ExpandMoreIcon
+            sx={{ fontSize: 20, color: 'text.secondary', transform: collapsed ? 'rotate(-90deg)' : 'none', transition: 'transform 150ms' }}
+          />
+        </ButtonBase>
+      </Box>
+      {routes.length > 0 && (
+        <Stack spacing={0.75} sx={{ mt: 1 }}>
+          {routes.map((r) => (
+            <RouteRow
+              key={routeKey(r)}
+              route={r}
+              selected={isSelected(r)}
+              // clicking the bus that's already showing deselects it
+              onClick={() => (isSelected(r) ? clearPlaces() : loadDownstreamPlaces(selectionFor(stop, r)))}
+            />
+          ))}
+        </Stack>
+      )}
+    </Box>
+  )
+}
+
+export default function BusStopsList() {
   const { stops, loading, highlightedStopId, setHighlightedStopId } = useBusStops()
-  // When a stop is clicked on the map: scroll its card to the top of the panel and flash it
+  const { loadDownstreamPlaces } = usePlaces()
+  // When a stop is clicked on the map: scroll its section to the top of the panel, flash it and select its first bus
   const { cardRef, showSpacer } = useScrollToCard(highlightedStopId, clearHighlight, loading)
 
+  // The switch collapses every stop; headings clicked since then are the exceptions
+  const [allCollapsed, setAllCollapsed] = useState(false)
+  const [exceptions, setExceptions] = useState<Set<string>>(new Set())
+  const isCollapsed = (id: string) => allCollapsed !== exceptions.has(id)
+  const firstCollapsed = stops.length > 0 && isCollapsed(stops[0].id)
+
+  function toggleStop(id: string) {
+    setExceptions((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
   function clearHighlight() {
+    // open the stop picked on the map so its buses can be seen
+    if (highlightedStopId && isCollapsed(highlightedStopId)) toggleStop(highlightedStopId)
+    const stop = stops.find((s) => s.id === highlightedStopId)
+    const firstRoute = stop && uniqueRoutes(stop)[0]
+    if (firstRoute) loadDownstreamPlaces(selectionFor(stop, firstRoute))
     setHighlightedStopId(null)
   }
 
-  // The route help tip points at the first stop card once stops have loaded
+  // The route help tip points at the first bus once stops have loaded
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
-  const [firstCardEl, setFirstCardEl] = useState<HTMLElement | null>(null)
+  const [firstRowEl, setFirstRowEl] = useState<HTMLElement | null>(null)
   useEffect(() => {
-    setFirstCardEl((listEl?.firstElementChild as HTMLElement | null) ?? null)
-  }, [listEl, stops])
+    setFirstRowEl(listEl?.querySelector<HTMLElement>('button[aria-pressed]') ?? null)
+  }, [listEl, stops, firstCollapsed])
 
   return (
     <Box sx={{ mt: 1 }}>
@@ -121,20 +234,37 @@ export default function BusStopsList({ onSelect }: Props) {
           <Typography variant="body2">Search a California address to see nearby bus stops.</Typography>
         </Stack>
       ) : (
-        <Stack spacing={1.25} ref={setListEl}>
-          {stops.map((s) => (
-            <BusStopCard
-              key={s.id}
-              stop={s}
-              onSelect={onSelect}
-              cardRef={cardRef(s.id)}
-            />
-          ))}
-          {showSpacer && <Box aria-hidden sx={{ height: SCROLL_SPACER_HEIGHT }} />}
-        </Stack>
+        <>
+          <FormControlLabel
+            sx={{ ml: '-4px', mb: 1.5 }}
+            label={<Typography variant="body2">Collapse stops</Typography>}
+            control={
+              <Switch
+                size="small"
+                checked={allCollapsed}
+                onChange={(e) => {
+                  setAllCollapsed(e.target.checked)
+                  setExceptions(new Set())
+                }}
+              />
+            }
+          />
+          <Box ref={setListEl} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+            {stops.map((s) => (
+              <StopSection
+                key={s.id}
+                stop={s}
+                collapsed={isCollapsed(s.id)}
+                onToggle={() => toggleStop(s.id)}
+                sectionRef={cardRef(s.id)}
+              />
+            ))}
+            {showSpacer && <Box aria-hidden sx={{ height: SCROLL_SPACER_HEIGHT, flexShrink: 0 }} />}
+          </Box>
+        </>
       )}
-      <HelpTip id="routes" anchorEl={firstCardEl} placement="right" show={!loading && stops.length > 0}>
-        Click on a route to see places accessible from this stop by that line.
+      <HelpTip id="routes" anchorEl={firstRowEl} placement="right" show={!loading && stops.length > 0 && !firstCollapsed}>
+        Click on a bus to see places accessible from this stop by that line.
       </HelpTip>
     </Box>
   )

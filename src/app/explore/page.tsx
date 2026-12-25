@@ -1,16 +1,22 @@
 "use client";
 
-import { Suspense } from "react";
-import { Box } from "@mui/material";
+import { Suspense, useState } from "react";
+import { Box, useMediaQuery } from "@mui/material";
 import { ThemeProvider } from "@mui/material/styles";
 import Navbar from "@/components/Navbar";
 import Map from "@/components/Map";
-import LeftOverlay from "@/components/LeftOverlay";
-import RightOverlay from "@/components/RightOverlay";
+import MapSearch from "@/components/MapSearch";
+import SidePanel, { PANEL_COVERS_COMPACT_PX, PANEL_COVERS_PX } from "@/components/SidePanel";
 import { BusStopsProvider } from "@/context/BusStopsContext";
 import { exploreTheme, NAVY } from "@/theme";
 
 export default function Home() {
+  const compact = useMediaQuery(exploreTheme.breakpoints.down("md"));
+  // On phones the open panel covers nearly the whole map, so there's no space beside it to center in
+  const phone = useMediaQuery("(max-width: 699px)");
+  const panelCovers = phone ? 0 : compact ? PANEL_COVERS_COMPACT_PX : PANEL_COVERS_PX;
+  const [panelOpen, setPanelOpen] = useState(true);
+
   return (
     // Dark navy scheme to match the welcome page
     <ThemeProvider theme={exploreTheme}>
@@ -45,16 +51,14 @@ export default function Home() {
         >
           <Navbar title="Busable" titleColor={NAVY} />
 
-          <Map center={[-122.2578, 37.8721]} zoom={15} />
-
-          {/* Left overlay to display Bus Stops. Suspense is required because it reads the URL's
-              search params (an address passed from the welcome page). */}
+          {/* Suspense is required because it reads the URL's search params (an address passed from the welcome page) */}
           <Suspense fallback={null}>
-            <LeftOverlay />
+            <MapSearch />
           </Suspense>
 
-          {/* Right overlay to display Places */}
-          <RightOverlay />
+          <Map leftInset={panelOpen ? panelCovers : 0} />
+
+          <SidePanel collapsed={!panelOpen} onToggleCollapsed={() => setPanelOpen((open) => !open)} coversMap={phone} />
         </Box>
       </BusStopsProvider>
     </ThemeProvider>

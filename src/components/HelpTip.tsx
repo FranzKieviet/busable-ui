@@ -73,6 +73,8 @@ export default function HelpTip({ id, anchorEl, placement = "right", show = true
       modifiers={[
         { name: "offset", options: { offset: [0, ARROW] } },
         { name: "arrow", enabled: true, options: { element: arrowEl, padding: 10 } },
+        // on narrow screens there's no room beside the anchor, so go below or above it instead
+        { name: "flip", options: { fallbackPlacements: ["bottom", "top"] } },
         { name: "preventOverflow", options: { padding: 8 } },
         // sets data-popper-reference-hidden when the anchor is scrolled out of its panel
         { name: "hide", enabled: true },

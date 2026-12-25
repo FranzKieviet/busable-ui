@@ -1,6 +1,7 @@
 import "./globals.css";
 import { Geist } from "next/font/google";
 import type { Metadata } from "next";
+import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
 import ThemeRegistry from "@/components/ThemeRegistry";
 
 // Browser tab title; the favicon comes from app/favicon.ico
@@ -27,7 +28,11 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={geist.variable}>
-        <ThemeRegistry>{children}</ThemeRegistry>
+        {/* Collects MUI's styles into the <head> while rendering on the server. Without it they're written
+            between elements, which React can report as a hydration mismatch. */}
+        <AppRouterCacheProvider>
+          <ThemeRegistry>{children}</ThemeRegistry>
+        </AppRouterCacheProvider>
       </body>
     </html>
   );
