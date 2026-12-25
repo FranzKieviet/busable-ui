@@ -13,12 +13,26 @@ export function haversineM([lon1, lat1]: [number, number], [lon2, lat2]: [number
   return 2 * R * Math.asin(Math.sqrt(a))
 }
 
+// The ride is loaded and shown in segments of this many minutes
+export const SEGMENT_MIN = 30
+
+// Which segment of the ride a stop is in: 0 for up to 30 minutes away, 1 for up to 60, ...
+export function rideSegment(travelTimeSec?: number) {
+  return Math.max(0, Math.ceil((travelTimeSec ?? 0) / (SEGMENT_MIN * 60)) - 1)
+}
+
+// The first segment is solid and each one after it more faded, though never too faint to make out
+export function segmentOpacity(segment: number) {
+  return segment === 0 ? 1 : Math.max(0.35, 0.9 - 0.2 * segment)
+}
+
 export function formatDistance(m: number) {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`
 }
 
 export function formatMinutes(min: number) {
   if (min < 60) return `${min} min`
+  if (min % 60 === 0) return `${min / 60} h`
   return `${Math.floor(min / 60)} h ${min % 60} min`
 }
 

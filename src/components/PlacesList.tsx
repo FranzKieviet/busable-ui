@@ -8,7 +8,7 @@ import { usePlaces } from "@/context/PlacesContext"
 import type { Place } from "@/context/PlacesContext"
 import { useBusStops } from "@/context/BusStopsContext"
 import { PLACE_CATEGORY_BY_ID } from "@/lib/placeCategories"
-import { formatDistance, formatMinutes, groupByStop } from "@/lib/trip"
+import { formatDistance, formatMinutes, groupByStop, rideSegment, SEGMENT_MIN, segmentOpacity } from "@/lib/trip"
 import type { StopGroup } from "@/lib/trip"
 import type { WalkingRoute } from "@/lib/walkingRoute"
 import { NAVY } from "@/theme"
@@ -143,7 +143,7 @@ function walkText({ timeSec, distanceM, path }: WalkingRoute) {
 
 // The ride as a dotted line: where you get on, then each stop with the places near it
 export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }) {
-  const { places, visiblePlaces, loading, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, focusPlace } = usePlaces()
+  const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, focusPlace } = usePlaces()
   const { searchedLocation } = useBusStops()
   // When a place is clicked on the map: scroll to it in the panel and flash it
   const { cardRef, showSpacer } = useScrollToCard(highlightedPlaceId, clearHighlight, loading)
@@ -152,7 +152,8 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
     setHighlightedPlaceId(null)
   }
 
-  if (loading) {
+  // Nothing near the first stops, but there may be farther along
+  if (loading || (places.length === 0 && loadingMore)) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
         <CircularProgress size={28} />
@@ -177,6 +178,12 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
         No places match the selected categories.
       </Typography>
     )
+  }
+
+  const segments = new Map<number, StopGroup[]>()
+  for (const group of groupByStop(visiblePlaces, downstreamStops.map((s) => s.id))) {
+    const segment = rideSegment(group.travelTimeSec)
+    segments.set(segment, [...(segments.get(segment) ?? []), group])
   }
 
   const color = downstream?.route ? routeColor(downstream.route) : '#1e3a8a'
@@ -209,46 +216,72 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
             </Box>
           </Box>
         )}
-        {groupByStop(visiblePlaces, downstreamStops.map((s) => s.id)).map((group) => (
-          <Box key={group.id} component="section" sx={{ position: 'relative', pl: `${RAIL + 10}px`, mb: 1.75 }}>
-            {/* Stays at the top while its places scroll by; the background is the panel's color, made solid */}
-            <Box
-              sx={{
-                position: 'sticky',
-                top: 0,
-                zIndex: 2,
-                display: 'flex',
-                alignItems: 'baseline',
-                justifyContent: 'space-between',
-                gap: 1,
-                ml: `-${RAIL + 10}px`,
-                pl: `${RAIL + 10}px`,
-                pb: 0.5,
-                bgcolor: '#264679',
-              }}
-            >
-              <StopDot color={color} />
-              <Typography component="h3" sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.4 }}>
-                {group.name ?? 'Nearby'}
+        {[...segments].map(([segment, groups]) => (
+          <Box
+            key={segment}
+            data-segment={segment}
+            sx={{
+              opacity: segmentOpacity(segment),
+              // Later segments arrive after the first, so they fade in rather than pop up
+              ...(segment > 0 && {
+                '@keyframes segment-in': { from: { opacity: 0 } },
+                '@media (prefers-reduced-motion: no-preference)': { animation: 'segment-in 800ms ease-out' },
+              }),
+            }}
+          >
+            {segment > 0 && (
+              <Typography sx={{ pl: `${RAIL + 10}px`, pt: 0.5, pb: 1, fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>
+                {`Over ${formatMinutes(segment * SEGMENT_MIN)} away`}
               </Typography>
-              <Typography sx={{ flexShrink: 0, fontSize: 12, color: 'text.secondary' }}>{rideText(group)}</Typography>
-            </Box>
-            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-              {group.places.map((p) => (
-                <PlaceRow
-                  key={p.id}
-                  place={p}
-                  origin={searchedLocation}
-                  onClick={() => {
-                    focusPlace(p)
-                    onShowOnMap?.()
+            )}
+            {groups.map((group) => (
+              <Box key={group.id} component="section" sx={{ position: 'relative', pl: `${RAIL + 10}px`, mb: 1.75 }}>
+                {/* Stays at the top while its places scroll by; the background is the panel's color, made solid */}
+                <Box
+                  sx={{
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 2,
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    justifyContent: 'space-between',
+                    gap: 1,
+                    ml: `-${RAIL + 10}px`,
+                    pl: `${RAIL + 10}px`,
+                    pb: 0.5,
+                    bgcolor: '#264679',
                   }}
-                  rowRef={cardRef(p.id)}
-                />
-              ))}
-            </Box>
+                >
+                  <StopDot color={color} />
+                  <Typography component="h3" sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.4 }}>
+                    {group.name ?? 'Nearby'}
+                  </Typography>
+                  <Typography sx={{ flexShrink: 0, fontSize: 12, color: 'text.secondary' }}>{rideText(group)}</Typography>
+                </Box>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                  {group.places.map((p) => (
+                    <PlaceRow
+                      key={p.id}
+                      place={p}
+                      origin={searchedLocation}
+                      onClick={() => {
+                        focusPlace(p)
+                        onShowOnMap?.()
+                      }}
+                      rowRef={cardRef(p.id)}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            ))}
           </Box>
         ))}
+        {loadingMore && (
+          <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: `${RAIL + 10}px`, py: 1, color: 'text.secondary' }}>
+            <CircularProgress size={14} color="inherit" />
+            <Typography sx={{ fontSize: 12 }}>Looking farther along the route</Typography>
+          </Box>
+        )}
       </Box>
       {showSpacer && <Box aria-hidden sx={{ height: SCROLL_SPACER_HEIGHT }} />}
     </>

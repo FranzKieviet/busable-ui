@@ -1,4 +1,5 @@
 import type { Place } from "@/context/PlacesContext"
+import { rideSegment, segmentOpacity } from "@/lib/trip"
 import { addPlaceGroupMarker, addPlaceMarker, drawOnZoom, NO_MERGE_ZOOM, showPlaceNames, zoomInOn } from "@/lib/mapMarkers"
 import type { PlaceCategoryId } from "@/lib/placeCategories"
 
@@ -52,9 +53,13 @@ function mostCommonCategory(places: Place[]): PlaceCategoryId {
 
 /**
  * Places along the selected route. Where there are many together, one larger icon shows the most common
- * type; zooming in splits it up, until each place is on its own with its name. Returns a function that removes them all.
+ * type; zooming in splits it up, until each place is on its own with its name. Places farther along the ride
+ * are more faded, and those that isArriving picks out fade in. Returns a function that removes them all.
  */
-export function showPlaces(map: any, places: Place[], stops: Point[], onPick: (placeId: string) => void): () => void {
+export function showPlaces(map: any, places: Place[], stops: Point[], onPick: (placeId: string) => void, isArriving: (p: Place) => boolean): () => void {
+  // A merged icon is as solid as its soonest place
+  const faded = (marker: any, members: Place[]) =>
+    marker.setOpacity(String(Math.max(...members.map((p) => segmentOpacity(rideSegment(p.travelTimeSec))))))
   return drawOnZoom(
     map,
     (zoom) => {
@@ -65,13 +70,18 @@ export function showPlaces(map: any, places: Place[], stops: Point[], onPick: (p
         members.length === 1
           ? {
               key: `${anchor.id}${named ? ':named' : ''}`,
-              add: () => addPlaceMarker(map, anchor, named, () => onPick(anchor.id)),
+              arriving: isArriving(anchor),
+              add: () => faded(addPlaceMarker(map, anchor, named, () => onPick(anchor.id)), members),
             }
           : {
               key: [maxSize, ...members.map((p) => p.id)].join(),
+              arriving: members.every(isArriving),
               add: () =>
-                addPlaceGroupMarker(map, anchor.coords, mostCommonCategory(members), members.length, maxSize, () =>
-                  zoomInOn(map, members.map((p) => p.coords)),
+                faded(
+                  addPlaceGroupMarker(map, anchor.coords, mostCommonCategory(members), members.length, maxSize, () =>
+                    zoomInOn(map, members.map((p) => p.coords)),
+                  ),
+                  members,
                 ),
             },
       )

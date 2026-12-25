@@ -45,8 +45,16 @@ export function zoomInOn(map: any, points: Point[]) {
 }
 
 type Removable = { remove: () => void }
+// Fade a newly added element in, to whatever opacity it has
+export function fadeIn(el: Element, duration: number) {
+  el.animate([{ opacity: 0, offset: 0 }], { duration, easing: 'ease-out' })
+}
+// How long the farther parts of a route take to fade in when they arrive
+export const ARRIVE_MS = 800
+
 // key: identifies a marker between redraws; one with the same key is kept as it is
-export type MarkerSpec = { key: string; add: () => { getElement: () => HTMLElement } & Removable }
+// arriving: fade it in even when it's part of the first draw
+export type MarkerSpec = { key: string; arriving?: boolean; add: () => { getElement: () => HTMLElement } & Removable }
 
 /**
  * Shows the markers for the current zoom and updates them as it changes: every half zoom level, so merged
@@ -61,7 +69,7 @@ export function drawOnZoom(map: any, markersAt: (zoom: number) => MarkerSpec[], 
     const first = drawnStep === undefined
     drawnStep = Math.floor(zoom * 2)
     const next = new Map<string, Removable>()
-    for (const { key, add } of markersAt(zoom)) {
+    for (const { key, arriving, add } of markersAt(zoom)) {
       const kept = shown.get(key)
       if (kept) {
         next.set(key, kept)
@@ -69,7 +77,8 @@ export function drawOnZoom(map: any, markersAt: (zoom: number) => MarkerSpec[], 
         continue
       }
       const marker = add()
-      if (!first) marker.getElement().animate([{ opacity: 0 }, { opacity: 1 }], 150)
+      if (!first) fadeIn(marker.getElement(), 150)
+      else if (arriving) fadeIn(marker.getElement(), ARRIVE_MS)
       next.set(key, marker)
     }
     shown.forEach((m) => m.remove())
@@ -325,8 +334,8 @@ export function addPlaceGroupMarker(map: any, coords: Point, category: PlaceCate
 }
 
 // Draws a line or shape under the markers and keeps it in place as the map moves; returns a function
-// that removes it. An SVG, so it doesn't depend on the map's style having loaded.
-export function drawPath(map: any, points: Point[], style: Partial<CSSStyleDeclaration>): () => void {
+// that removes it. If arriving, it fades in. An SVG, so it doesn't depend on the map's style having loaded.
+export function drawPath(map: any, points: Point[], style: Partial<CSSStyleDeclaration>, arriving = false): () => void {
   const svg = document.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('width', '1')
   svg.setAttribute('height', '1')
@@ -337,6 +346,7 @@ export function drawPath(map: any, points: Point[], style: Partial<CSSStyleDecla
   svg.appendChild(line)
   // right after the canvas, so it's above the streets and below every marker
   map.getCanvas().after(svg)
+  if (arriving) fadeIn(line, ARRIVE_MS)
 
   const update = () => {
     line.setAttribute('points', points.map((p) => map.project(p)).map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '))
