@@ -9,7 +9,12 @@ import { useSearchParams } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import HelpTip from "./HelpTip"
 
-export default function LeftOverlay() {
+type Props = {
+  collapsed: boolean
+  onToggleCollapsed: () => void
+}
+
+export default function LeftOverlay({ collapsed, onToggleCollapsed }: Props) {
   const { stops, searchedLocation, refreshStops, uniqueOnly, setUniqueOnly } = useBusStops()
 
   // An address picked on the welcome page arrives as ?q=<label>&lat=&lon=
@@ -36,7 +41,9 @@ export default function LeftOverlay() {
       bottom={50}
       width={360}
       ariaLabel="left-overlay"
-      collapsible
+      collapsed={collapsed}
+      onToggleCollapsed={onToggleCollapsed}
+      tabLabel="Stops"
       title="Nearby Stops"
       titleAside={stops.length > 0 ? `${stops.length} found` : undefined}
     >

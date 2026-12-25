@@ -5,7 +5,12 @@ import PlacesList from "./PlacesList"
 import PlaceCategoryFilter from "./PlaceCategoryFilter"
 import { usePlaces } from "@/context/PlacesContext"
 
-export default function RightOverlay() {
+type Props = {
+  collapsed: boolean
+  onToggleCollapsed: () => void
+}
+
+export default function RightOverlay({ collapsed, onToggleCollapsed }: Props) {
   const { places, visiblePlaces, downstream } = usePlaces()
 
   // e.g. "via 51B · 42 of 247"
@@ -21,7 +26,9 @@ export default function RightOverlay() {
       bottom={50}
       width={360}
       ariaLabel="right-overlay"
-      collapsible
+      collapsed={collapsed}
+      onToggleCollapsed={onToggleCollapsed}
+      tabLabel="Places"
       title="Places"
       titleAside={aside || undefined}
     >

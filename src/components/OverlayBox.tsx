@@ -1,6 +1,6 @@
 "use client"
 
-import React, { ReactNode, createContext, useState } from "react"
+import React, { ReactNode, createContext } from "react"
 import { Box, ButtonBase, IconButton, Typography } from "@mui/material"
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -26,12 +26,20 @@ type Props = {
   onBusStopsClick?: () => void
   onLocateClick?: () => void
   onCloseClick?: () => void
-  // show a tab on the panel's inner edge that slides it off-screen and back
-  collapsible?: boolean
+  // slid off-screen; the page owns this so it can keep both panels from being open on small screens
+  collapsed?: boolean
+  // when set, shows a tab on the panel's inner edge that slides it off-screen and back
+  onToggleCollapsed?: () => void
+  // short name written on the tab on small screens, where a closed panel has no other hint
+  tabLabel?: string
 }
 
 // Lets content inside a panel know when it's slid off-screen (e.g. help tips hide with it)
 export const PanelCollapsedContext = createContext(false)
+
+// Room left beside an open panel on small screens, so both panels' tabs stay reachable
+const COMPACT_TAB_WIDTH = 36
+const COMPACT_GUTTER = COMPACT_TAB_WIDTH + 8
 
 const PANEL_BORDER = "1px solid rgba(255,255,255,0.1)"
 
@@ -69,19 +77,24 @@ export default function OverlayBox({
   onBusStopsClick,
   onLocateClick,
   onCloseClick,
-  collapsible = false,
+  collapsed = false,
+  onToggleCollapsed,
+  tabLabel,
 }: Props) {
-  const [collapsed, setCollapsed] = useState(false)
+  // Below the md breakpoint panels sit flush against the screen edge and shrink to fit
   const positionStyle: any = { position: "fixed", zIndex }
-  if (left !== undefined) positionStyle.left = left
-  if (right !== undefined) positionStyle.right = right
+  if (left !== undefined) positionStyle.left = { xs: 0, md: left }
+  if (right !== undefined) positionStyle.right = { xs: 0, md: right }
   if (top !== undefined) positionStyle.top = top
-  if (bottom !== undefined) positionStyle.bottom = bottom
+  if (bottom !== undefined) positionStyle.bottom = { xs: 24, md: bottom }
+  const maxWidth = { xs: `calc(100vw - ${COMPACT_GUTTER}px)`, md: "none" }
 
   // Which screen edge the panel is docked to; it slides off that way and the tab sits on the other side
   const dockLeft = left !== undefined
   const offset = (dockLeft ? left : right) ?? 0
-  const hiddenTransform = dockLeft ? `translateX(calc(-100% - ${offset}px))` : `translateX(calc(100% + ${offset}px))`
+  const hiddenTransform = dockLeft
+    ? { xs: "translateX(-100%)", md: `translateX(calc(-100% - ${offset}px))` }
+    : { xs: "translateX(100%)", md: `translateX(calc(100% + ${offset}px))` }
   const name = typeof title === "string" ? title : "panel"
   const ChevronIcon = dockLeft === collapsed ? ChevronRightIcon : ChevronLeftIcon
 
@@ -91,25 +104,29 @@ export default function OverlayBox({
       sx={{
         ...positionStyle,
         width,
+        maxWidth,
         transform: collapsed ? hiddenTransform : "none",
         transition: "transform 300ms cubic-bezier(0.4, 0, 0.2, 1)",
         "@media (prefers-reduced-motion: reduce)": { transition: "none" },
       }}
       aria-label={ariaLabel}
     >
-      {collapsible && (
+      {onToggleCollapsed && (
         <ButtonBase
-          onClick={() => setCollapsed((c) => !c)}
+          onClick={onToggleCollapsed}
           aria-expanded={!collapsed}
           aria-label={`${collapsed ? "Show" : "Hide"} ${name}`}
           title={`${collapsed ? "Show" : "Hide"} ${name}`}
           sx={{
             position: "absolute",
-            top: "50%",
+            // staggered on small screens, where an open panel's tab lands next to the other panel's tab
+            top: { xs: dockLeft ? "35%" : "65%", md: "50%" },
             transform: "translateY(-50%)",
             ...(dockLeft ? { left: "100%", borderRadius: "0 10px 10px 0", borderLeft: "none" } : { right: "100%", borderRadius: "10px 0 0 10px", borderRight: "none" }),
-            width: 22,
-            height: 64,
+            width: { xs: COMPACT_TAB_WIDTH, md: 22 },
+            height: { xs: 96, md: 64 },
+            flexDirection: "column",
+            gap: 0.5,
             bgcolor,
             border: PANEL_BORDER,
             color: "text.secondary",
@@ -119,6 +136,11 @@ export default function OverlayBox({
           }}
         >
           <ChevronIcon fontSize="small" />
+          {tabLabel && (
+            <Box component="span" sx={{ display: { xs: "block", md: "none" }, writingMode: "vertical-rl", fontSize: 13, fontWeight: 700 }}>
+              {tabLabel}
+            </Box>
+          )}
         </ButtonBase>
       )}
 

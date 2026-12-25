@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense } from "react";
-import { Box } from "@mui/material";
+import { Suspense, useState } from "react";
+import { Box, useMediaQuery } from "@mui/material";
 import { ThemeProvider } from "@mui/material/styles";
 import Navbar from "@/components/Navbar";
 import Map from "@/components/Map";
@@ -10,7 +10,28 @@ import RightOverlay from "@/components/RightOverlay";
 import { BusStopsProvider } from "@/context/BusStopsContext";
 import { exploreTheme, NAVY } from "@/theme";
 
+type Side = "left" | "right";
+
+// Which panels are open. Wide screens fit both, so each toggles on its own; on small screens they
+// would overlap, so opening one closes the other.
+function usePanels() {
+  const compact = useMediaQuery(exploreTheme.breakpoints.down("md"));
+  const [wideOpen, setWideOpen] = useState({ left: true, right: true });
+  // starts on the stops panel, since that's where the address search is
+  const [compactOpen, setCompactOpen] = useState<Side | null>("left");
+
+  return (side: Side) => ({
+    collapsed: compact ? compactOpen !== side : !wideOpen[side],
+    onToggleCollapsed: () => {
+      if (compact) setCompactOpen((open) => (open === side ? null : side));
+      else setWideOpen((open) => ({ ...open, [side]: !open[side] }));
+    },
+  });
+}
+
 export default function Home() {
+  const panelProps = usePanels();
+
   return (
     // Dark navy scheme to match the welcome page
     <ThemeProvider theme={exploreTheme}>
@@ -50,11 +71,11 @@ export default function Home() {
           {/* Left overlay to display Bus Stops. Suspense is required because it reads the URL's
               search params (an address passed from the welcome page). */}
           <Suspense fallback={null}>
-            <LeftOverlay />
+            <LeftOverlay {...panelProps("left")} />
           </Suspense>
 
           {/* Right overlay to display Places */}
-          <RightOverlay />
+          <RightOverlay {...panelProps("right")} />
         </Box>
       </BusStopsProvider>
     </ThemeProvider>
