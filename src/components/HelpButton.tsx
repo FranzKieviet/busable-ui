@@ -9,6 +9,7 @@ import DirectionsBusIcon from "@mui/icons-material/DirectionsBus"
 import HelpOutlineIcon from "@mui/icons-material/HelpOutlined"
 import { ACCENT, NAVY } from "@/theme"
 import BusableIcon from "./BusableIcon"
+import HelpTip from "./HelpTip"
 
 const STEPS: { title: string; text: string }[] = [
   { title: 'Search for an address', text: 'Use the search bar to see the transit stops within 500 m of it. Busable covers California.' },
@@ -47,22 +48,59 @@ function Circle({ bgcolor, color, border, children }: { bgcolor: string; color: 
 
 const listSx = { listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 1.5 }
 
+// Two small hops, then a rest until the next round
+const bounceSx = {
+  '@keyframes help-bounce': {
+    '0%, 24%, 100%': { transform: 'translateY(0)' },
+    '8%': { transform: 'translateY(-8px)' },
+    '16%': { transform: 'translateY(0)' },
+    '20%': { transform: 'translateY(-3px)' },
+  },
+  '@media (prefers-reduced-motion: no-preference)': {
+    animation: 'help-bounce 4s ease-in-out 1s infinite',
+    // hold still while it's being clicked
+    '&:hover, &:focus-visible': { animationPlayState: 'paused' },
+  },
+}
+
+type Props = {
+  // icon size in px
+  size?: number
+  // hop now and then to get noticed, until it's been opened
+  bounce?: boolean
+  // text of an arrow pointing at the button, shown on someone's first visit
+  invite?: string
+}
+
 // "?" button that explains what the site is for and how to use it
-export default function HelpButton() {
+export default function HelpButton({ size = 22, bounce = false, invite }: Props) {
   const [open, setOpen] = useState(false)
+  const [opened, setOpened] = useState(false)
+  // The arrow points at the space around the button, which stays put while the button hops
+  const [spotEl, setSpotEl] = useState<HTMLElement | null>(null)
   const close = () => setOpen(false)
 
   return (
     <>
-      <IconButton
-        aria-label="About Busable and how to use it"
-        title="How to use Busable"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary' } }}
-      >
-        <HelpOutlineIcon sx={{ fontSize: 22 }} />
-      </IconButton>
+      <Box ref={setSpotEl} component="span" sx={{ display: 'inline-flex' }}>
+        <IconButton
+          aria-label="About Busable and how to use it"
+          title="How to use Busable"
+          aria-haspopup="dialog"
+          onClick={() => {
+            setOpen(true)
+            setOpened(true)
+          }}
+          sx={{ color: 'text.secondary', '&:hover': { color: 'text.primary' }, ...(bounce && !opened && bounceSx) }}
+        >
+          <HelpOutlineIcon sx={{ fontSize: size }} />
+        </IconButton>
+      </Box>
+      {invite && (
+        <HelpTip id="welcome" anchorEl={spotEl} placement="left" show={!opened} once>
+          {invite}
+        </HelpTip>
+      )}
 
       <Dialog
         open={open}

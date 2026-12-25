@@ -2,15 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { Box, Typography } from "@mui/material";
+import { ThemeProvider } from "@mui/material/styles";
 import Image from "next/image";
 // Hand-drawn bus: white lines on a transparent background
 import busDrawing from "@/assests/busable-bus.png";
 import CityMapBackground from "@/components/CityMapBackground";
+import HelpButton from "@/components/HelpButton";
 import Navbar from "@/components/Navbar";
 import RollingText from "@/components/RollingText";
 import AddressSearch from "@/components/AddressSearch";
 import type { AddressSuggestion } from "@/components/AddressSearch";
 import SearchCount from "@/components/SearchCount";
+import { exploreTheme } from "@/theme";
 
 // Dark blue palette for the welcome page
 const NAVY = "#0a1f44";
@@ -60,6 +63,13 @@ export default function Welcome() {
 
       {/* Same navbar as the map page: logo in the top-left corner */}
       <Navbar />
+
+      {/* Help in the opposite corner, above the navbar, which spans the whole width. Its colors come from the map page's theme. */}
+      <ThemeProvider theme={exploreTheme}>
+        <Box sx={{ position: "fixed", top: { xs: 6, md: 10 }, right: { xs: 8, md: 24 }, zIndex: (theme) => theme.zIndex.appBar + 1 }}>
+          <HelpButton size={32} bounce invite="New here? See how it works" />
+        </Box>
+      </ThemeProvider>
 
       {/* Bus on the left; name, tagline and search on the right */}
       <Box
