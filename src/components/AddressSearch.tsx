@@ -95,8 +95,8 @@ type AddressSearchProps = {
   onPick?: (s: AddressSuggestion) => void
   // Text to show in the box initially (e.g. an address passed in from another page)
   initialQuery?: string
-  // 'panel': compact field for the map overlay. 'hero': large pill with an arrow button (welcome page).
-  variant?: 'panel' | 'hero'
+  // 'bar': white pill over the map. 'hero': large pill with an arrow button (welcome page).
+  variant?: 'bar' | 'hero'
   placeholder?: string
   // hero only: arrow clicked with no suggestion to pick (e.g. nothing typed yet)
   onSubmitEmpty?: () => void
@@ -106,7 +106,7 @@ export default function AddressSearch({
   mode = 'both',
   onPick,
   initialQuery = '',
-  variant = 'panel',
+  variant = 'bar',
   placeholder = 'Search by address',
   onSubmitEmpty,
 }: AddressSearchProps) {
@@ -295,6 +295,12 @@ export default function AddressSearch({
               ...params.slotProps,
               input: {
                 ...params.slotProps.input,
+                startAdornment: (
+                  <>
+                    <SearchOutlinedIcon fontSize="small" sx={{ ml: 0.5 }} />
+                    {params.slotProps.input.startAdornment}
+                  </>
+                ),
                 endAdornment: (
                   <>
                     {suggestionsLoading && <CircularProgress color="inherit" size={16} />}
@@ -303,6 +309,7 @@ export default function AddressSearch({
                 ),
               },
             }}
+            sx={barFieldSx}
           />
         )
       }
@@ -311,6 +318,21 @@ export default function AddressSearch({
 }
 
 const HERO_NAVY = '#0a1f44'
+
+// White pill that stands out from the light map; its text and icons are navy, since the page's theme is dark
+const barFieldSx = {
+  '& .MuiOutlinedInput-root': {
+    borderRadius: 999,
+    bgcolor: '#fff',
+    color: HERO_NAVY,
+    fontSize: 15,
+    boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+    '& fieldset': { borderColor: 'rgba(10,31,68,0.12)' },
+    '&:hover fieldset': { borderColor: 'rgba(10,31,68,0.3)' },
+    '& .MuiAutocomplete-endAdornment .MuiIconButton-root': { color: HERO_NAVY },
+    '& input::placeholder': { color: HERO_NAVY, opacity: 0.65 },
+  },
+}
 
 // Large off-white pill used on the welcome page
 const heroFieldSx = {

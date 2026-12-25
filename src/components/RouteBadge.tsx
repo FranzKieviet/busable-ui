@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import { Box, ButtonBase } from "@mui/material"
+import { Box } from "@mui/material"
 import NorthEastIcon from "@mui/icons-material/NorthEast"
 import SouthWestIcon from "@mui/icons-material/SouthWest"
 import type { BusRoute } from "@/context/BusStopsContext"
@@ -21,13 +21,6 @@ export function routeColor(r: BusRoute): string {
 const DIRECTION_LABELS = { 0: 'Outbound', 1: 'Inbound' } as const
 
 export const routeKey = (r: BusRoute) => `${r.route_short_name}:${r.direction ?? ''}`
-
-type BadgeProps = {
-  route: BusRoute
-  selected?: boolean
-  // without onClick the badge is display-only
-  onClick?: () => void
-}
 
 // Small arrow on a badge's bottom-right corner: ↗ outbound, ↙ inbound. The badge must be position: relative.
 function DirectionPip({ route }: { route: BusRoute }) {
@@ -69,8 +62,8 @@ function circleTextColor(hex: string): string {
   return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? NAVY : '#fff'
 }
 
-// Bus-number circle at the start of each row in the stops panel; long names stretch it into a pill.
-// A plain span, unlike RouteBadge, because the row around it is already a button.
+// Bus-number circle used in both tabs; long names stretch it into a pill.
+// A plain span, because the row around it is already a button.
 export function RouteCircle({ route }: { route: BusRoute }) {
   const label = route.route_short_name
   const color = routeColor(route)
@@ -97,55 +90,5 @@ export function RouteCircle({ route }: { route: BusRoute }) {
       {label}
       <DirectionPip route={route} />
     </Box>
-  )
-}
-
-// Colored bus-number circle with a direction pip (↗ outbound, ↙ inbound)
-export default function RouteBadge({ route, selected, onClick }: BadgeProps) {
-  const label = route.route_short_name
-  const color = routeColor(route)
-  const direction = route.direction != null ? DIRECTION_LABELS[route.direction] : undefined
-  return (
-    <ButtonBase
-      title={[label, direction, route.route_long_name].filter(Boolean).join(' · ')}
-      aria-pressed={onClick ? selected : undefined}
-      // display-only badges render as a plain span so they aren't focusable buttons
-      component={onClick ? 'button' : 'span'}
-      disableRipple={!onClick}
-      onClick={
-        onClick &&
-        ((e: React.MouseEvent) => {
-          // don't also trigger the card's onSelect
-          e.stopPropagation()
-          onClick()
-        })
-      }
-      sx={{
-        position: 'relative',
-        flexShrink: 0,
-        transition: 'transform 120ms',
-        cursor: onClick ? 'pointer' : 'default',
-        '&:hover': onClick ? { transform: 'scale(1.08)' } : undefined,
-        // ring around the route whose places are showing in the right panel
-        outline: selected ? `2px solid ${color}` : 'none',
-        outlineOffset: 2,
-        minWidth: 30,
-        height: 30,
-        px: label.length > 2 ? 0.75 : 0,
-        borderRadius: 999,
-        bgcolor: color,
-        color: '#fff',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontSize: label.length > 3 ? 11 : 12,
-        fontWeight: 700,
-        lineHeight: 1,
-        boxShadow: '0 1px 2px rgba(0,0,0,0.15)',
-      }}
-    >
-      {label}
-      <DirectionPip route={route} />
-    </ButtonBase>
   )
 }

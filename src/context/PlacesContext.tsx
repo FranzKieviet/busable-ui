@@ -64,6 +64,10 @@ type Ctx = {
   // place picked on the map that the list should scroll to and flash; cleared once handled
   highlightedPlaceId: string | null
   setHighlightedPlaceId: (id: string | null) => void
+  // the reverse: place picked in the list that the map should move to. A new object on every pick, so
+  // picking the same place again moves back to it.
+  focusedPlace: Place | null
+  focusPlace: (p: Place) => void
 }
 
 export type DownstreamSelection = {
@@ -108,6 +112,8 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   )
   const visiblePlaces = places.filter((p) => enabledCategories.has(p.group))
   const [highlightedPlaceId, setHighlightedPlaceId] = useState<string | null>(null)
+  const [focusedPlace, setFocusedPlace] = useState<Place | null>(null)
+  const focusPlace = (p: Place) => setFocusedPlace({ ...p })
 
   function toggleCategory(id: PlaceCategoryId) {
     setEnabledCategories((prev) => {
@@ -123,6 +129,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   function clearPlaces() {
     downstreamRequest.current++
     setPlaces([])
+    setFocusedPlace(null)
     setDownstream(null)
     setDownstreamStops([])
     setLoading(false)
@@ -132,6 +139,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
     const id = ++downstreamRequest.current
     setDownstream(selection)
     setPlaces([])
+    setFocusedPlace(null)
     setDownstreamStops([])
     setLoading(true)
     try {
@@ -249,7 +257,7 @@ export function PlacesProvider({ children }: { children: React.ReactNode }) {
   }, [busSearchedLocation])
 
   return (
-    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId }}>
+    <PlacesContext.Provider value={{ places, setPlaces, refreshPlaces, loading, searchedLocation, setSearchedLocation, loadDownstreamPlaces, downstream, downstreamStops, clearPlaces, enabledCategories, toggleCategory, visiblePlaces, highlightedPlaceId, setHighlightedPlaceId, focusedPlace, focusPlace }}>
       {children}
     </PlacesContext.Provider>
   )

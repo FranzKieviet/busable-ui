@@ -1,13 +1,9 @@
 "use client"
 
 import React, { ReactNode, createContext } from "react"
-import { Box, ButtonBase, IconButton, Typography } from "@mui/material"
+import { Box, ButtonBase } from "@mui/material"
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import SignpostIcon from '@mui/icons-material/Signpost'
-import MyLocationIcon from '@mui/icons-material/MyLocation'
-import CloseIcon from '@mui/icons-material/Close'
-import { NAVY } from '@/theme'
 
 type Props = {
   children?: ReactNode
@@ -20,37 +16,27 @@ type Props = {
   bgcolor?: string
   sx?: any
   ariaLabel?: string
-  // panel title shown top-left, with optional secondary text (e.g. a result count) beside it
-  title?: ReactNode
-  titleAside?: ReactNode
-  // optional highlighted pill in the panel's top-right corner (e.g. a result count)
-  cornerLabel?: ReactNode
-  // optional line of secondary text under the title
-  subtitle?: ReactNode
-  // optional callbacks for the three header buttons (rendered top-right)
-  onBusStopsClick?: () => void
-  onLocateClick?: () => void
-  onCloseClick?: () => void
-  // slid off-screen; the page owns this so it can keep both panels from being open on small screens
+  // slid off-screen; the page owns this so the map can use the space
   collapsed?: boolean
   // when set, shows a tab on the panel's inner edge that slides it off-screen and back
   onToggleCollapsed?: () => void
-  // short name written on the tab on small screens, where a closed panel has no other hint
-  tabLabel?: string
 }
 
 // Lets content inside a panel know when it's slid off-screen (e.g. help tips hide with it)
 export const PanelCollapsedContext = createContext(false)
 
-// Room left beside an open panel on small screens, so both panels' tabs stay reachable
-const COMPACT_TAB_WIDTH = 36
-const COMPACT_GUTTER = COMPACT_TAB_WIDTH + 8
+// Room left beside an open panel on small screens, so its tab stays reachable
+export const COMPACT_TAB_WIDTH = 36
+export const COMPACT_GUTTER = COMPACT_TAB_WIDTH + 8
+
+// The collapse tab is level with the bar at the top of the panel: a 48px row plus the borders above and below it
+const PANEL_TAB_HEIGHT = 50
 
 const PANEL_BORDER = "1px solid rgba(255,255,255,0.1)"
 
 // Thin, rounded scrollbar that suits the dark panels (standard props for Firefox/new Chrome,
 // ::-webkit-scrollbar for Safari and older Chrome)
-const scrollbarSx = {
+export const scrollbarSx = {
   scrollbarWidth: "thin",
   scrollbarColor: "rgba(255,255,255,0.22) transparent",
   "&::-webkit-scrollbar": { width: 10 },
@@ -77,16 +63,8 @@ export default function OverlayBox({
   bgcolor = "rgba(28,61,115,0.95)",
   sx,
   ariaLabel,
-  title,
-  titleAside,
-  cornerLabel,
-  subtitle,
-  onBusStopsClick,
-  onLocateClick,
-  onCloseClick,
   collapsed = false,
   onToggleCollapsed,
-  tabLabel,
 }: Props) {
   // Below the md breakpoint panels sit flush against the screen edge and shrink to fit
   const positionStyle: any = { position: "fixed", zIndex }
@@ -102,7 +80,6 @@ export default function OverlayBox({
   const hiddenTransform = dockLeft
     ? { xs: "translateX(-100%)", md: `translateX(calc(-100% - ${offset}px))` }
     : { xs: "translateX(100%)", md: `translateX(calc(100% + ${offset}px))` }
-  const name = tabLabel ?? (typeof title === "string" ? title : "panel")
   const ChevronIcon = dockLeft === collapsed ? ChevronRightIcon : ChevronLeftIcon
 
   return (
@@ -122,18 +99,14 @@ export default function OverlayBox({
         <ButtonBase
           onClick={onToggleCollapsed}
           aria-expanded={!collapsed}
-          aria-label={`${collapsed ? "Show" : "Hide"} ${name}`}
-          title={`${collapsed ? "Show" : "Hide"} ${name}`}
+          aria-label={collapsed ? "Show panel" : "Hide panel"}
+          title={collapsed ? "Show panel" : "Hide panel"}
           sx={{
             position: "absolute",
-            // staggered on small screens, where an open panel's tab lands next to the other panel's tab
-            top: { xs: dockLeft ? "35%" : "65%", md: "50%" },
-            transform: "translateY(-50%)",
+            top: 0,
             ...(dockLeft ? { left: "100%", borderRadius: "0 10px 10px 0", borderLeft: "none" } : { right: "100%", borderRadius: "10px 0 0 10px", borderRight: "none" }),
             width: { xs: COMPACT_TAB_WIDTH, md: 22 },
-            height: { xs: 96, md: 64 },
-            flexDirection: "column",
-            gap: 0.5,
+            height: PANEL_TAB_HEIGHT,
             bgcolor,
             border: PANEL_BORDER,
             color: "text.secondary",
@@ -143,11 +116,6 @@ export default function OverlayBox({
           }}
         >
           <ChevronIcon fontSize="small" />
-          {tabLabel && (
-            <Box component="span" sx={{ display: { xs: "block", md: "none" }, writingMode: "vertical-rl", fontSize: 13, fontWeight: 700 }}>
-              {tabLabel}
-            </Box>
-          )}
         </ButtonBase>
       )}
 
@@ -160,57 +128,14 @@ export default function OverlayBox({
           border: PANEL_BORDER,
           boxShadow: 3,
           borderRadius: 2,
+          // square where the collapse tab joins on
+          ...(onToggleCollapsed && (dockLeft ? { borderTopRightRadius: 0 } : { borderTopLeftRadius: 0 })),
           p: 2,
           overflow: "auto",
           ...scrollbarSx,
           ...sx,
         }}
       >
-      {/* Header: title on the left; buttons on the right, each only shown when its callback is provided */}
-      {(title || onBusStopsClick || onLocateClick || onCloseClick) && (
-        // baseline alignment sits the small count on the title's text line instead of floating mid-height
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: subtitle ? 0 : 1.5 }}>
-          {title && (
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
-              {title}
-            </Typography>
-          )}
-          {titleAside && (
-            <Typography variant="caption" color="text.secondary">
-              {titleAside}
-            </Typography>
-          )}
-          <Box sx={{ flex: 1 }} />
-          {cornerLabel && (
-            <Box
-              component="span"
-              sx={{ flexShrink: 0, px: 1.25, py: 0.5, borderRadius: 999, bgcolor: 'primary.main', color: NAVY, fontSize: 13, fontWeight: 700, lineHeight: 1.3, whiteSpace: 'nowrap' }}
-            >
-              {cornerLabel}
-            </Box>
-          )}
-          {onBusStopsClick && (
-            <IconButton size="small" aria-label="bus stops" onClick={onBusStopsClick}>
-              <SignpostIcon fontSize="small" />
-            </IconButton>
-          )}
-          {onLocateClick && (
-            <IconButton size="small" aria-label="locate" onClick={onLocateClick}>
-              <MyLocationIcon fontSize="small" />
-            </IconButton>
-          )}
-          {onCloseClick && (
-            <IconButton size="small" aria-label="close" onClick={onCloseClick}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          )}
-        </Box>
-      )}
-      {subtitle && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-          {subtitle}
-        </Typography>
-      )}
       <PanelCollapsedContext.Provider value={collapsed}>{children}</PanelCollapsedContext.Provider>
       </Box>
     </Box>

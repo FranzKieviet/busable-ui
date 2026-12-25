@@ -16,12 +16,17 @@ import { routeColor } from './RouteBadge'
 type Props = {
   center?: [number, number]
   zoom?: number
+  // px on the left covered by the side panel; the map centers things in the rest
+  leftInset?: number
 }
 
 const DOWNSTREAM_PREFIX = 'down:'
+const PLACE_ZOOM = 17
 
-// Default to UC Berkeley Campanile so the marker is visible by default
-export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props) {
+// UC Berkeley Campanile. A constant, since a new array on each render would recreate the map.
+const DEFAULT_CENTER: [number, number] = [-122.2578, 37.8721]
+
+export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 }: Props) {
   const mapEl = useRef<HTMLDivElement | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -31,7 +36,7 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
   const hadRouteRef = useRef(false)
   const { stops, searchedLocation, searchedLabel, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
-  const { visiblePlaces: places, setHighlightedPlaceId, downstream, downstreamStops } = usePlaces()
+  const { visiblePlaces: places, setHighlightedPlaceId, focusedPlace, downstream, downstreamStops } = usePlaces()
   const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY
 
 
@@ -76,6 +81,17 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
     }
   }, [center, zoom])
 
+  // Keep the map's center in the middle of the space beside the panel, sliding along as it opens and closes
+  const leftInsetRef = useRef(leftInset)
+  useEffect(() => {
+    leftInsetRef.current = leftInset
+    mapRef.current?.easeTo({ padding: { left: leftInset }, duration: 300 })
+  }, [leftInset])
+  // Call before moving the map somewhere: that cuts the slide above short, which would leave it off center
+  function settleInset(map: any) {
+    if (map.getPadding().left !== leftInsetRef.current) map.setPadding({ left: leftInsetRef.current })
+  }
+
   // After a search: the start, the search area and the stops in it. Hidden once a bus is picked (or
   // places are showing), when only the picked route's stops matter.
   useEffect(() => {
@@ -92,7 +108,9 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
 
   // Move to each new search
   useEffect(() => {
-    if (mapRef.current && searchedLocation) fitSearchArea(mapRef.current, searchedLocation)
+    if (!mapRef.current || !searchedLocation) return
+    settleInset(mapRef.current)
+    fitSearchArea(mapRef.current, searchedLocation)
   }, [searchedLocation])
 
   // Places along the selected route
@@ -113,6 +131,7 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
       try { markersRef.current[k].remove() } catch (_) {}
       delete markersRef.current[k]
     })
+    settleInset(map)
     const color = downstream?.route ? routeColor(downstream.route) : '#1e3a8a'
     const origin = downstream ? stops.find((s) => s.id === downstream.stopId) : undefined
     const points = [...(origin ? [origin.coords] : []), ...downstreamStops.map((s) => s.coords)]
@@ -146,12 +165,10 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
       markersRef.current[`${DOWNSTREAM_PREFIX}${s.id}`] = marker
       routeMarkers.push(marker)
     })
-    // On wide screens the places panel (~410px incl. offset) covers the right of the map. Measured only when
-    // the map's size changes, since measuring on every frame makes zooming stutter.
+    // Measured only when the map's size changes, since measuring on every frame makes zooming stutter
     let rightEdge = 0
     const measure = () => {
-      const width = map.getContainer().clientWidth
-      rightEdge = width < 900 ? width : width - 415
+      rightEdge = map.getContainer().clientWidth
     }
     measure()
     const arrangeLabels = labelArranger(map, routeMarkers)
@@ -166,11 +183,9 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
         (b, p) => b.extend(p),
         new (maplibregl as any).LngLatBounds(points[0], points[0]),
       )
-      // Extra side padding keeps the stops out from under the left and right panels (each ~410px incl.
-      // offset), scaled down on narrow screens so the padding never exceeds the map
-      const width = map.getContainer().clientWidth
-      const side = Math.min(440, Math.max(20, width * 0.3))
-      map.fitBounds(bounds, { padding: { top: 100, bottom: 80, left: side, right: side }, maxZoom: 16 })
+      // More room on the right, where the stops' names are, and on small screens below the address search
+      const top = map.getContainer().clientWidth < 900 ? 140 : 100
+      map.fitBounds(bounds, { padding: { top, bottom: 80, left: 50, right: 150 }, maxZoom: 16 })
     } catch (err) {
       getLogger('Map').warn('fitBounds for downstream stops failed', err)
     }
@@ -182,6 +197,18 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
       map.off('moveend', updateLabels)
     }
   }, [downstream, downstreamStops])
+
+  // Place picked in the list: move to it, close enough that it isn't merged with its neighbors, and show its name
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !focusedPlace) return
+    settleInset(map)
+    const targetZoom = Math.max(map.getZoom(), PLACE_ZOOM)
+    // targetZoom is passed on with the zoom events, for drawOnZoom
+    map.easeTo({ center: focusedPlace.coords, zoom: targetZoom, duration: 800 }, { targetZoom })
+    const popup = new (maplibregl as any).Popup({ offset: 16 }).setLngLat(focusedPlace.coords).setText(focusedPlace.name).addTo(map)
+    return () => popup.remove()
+  }, [focusedPlace])
 
   return (
     <div style={{ position: 'relative' }}>

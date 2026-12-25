@@ -20,16 +20,13 @@ function offsetPoint([lon, lat]: Point, eastM: number, northM: number): Point {
   return [lon + eastM / (mPerDegree * Math.cos((lat * Math.PI) / 180)), lat + northM / mPerDegree]
 }
 
-// Move the map so the whole search area is visible between the side panels
+// Move the map so the whole search area is visible
 export function fitSearchArea(map: any, center: Point) {
-  const width = map.getContainer().clientWidth
-  // On small screens the panels slide away, so the circle can use the full width
-  const side = width < 900 ? 24 : Math.min(440, width * 0.3)
   const bounds = new (maplibregl as any).LngLatBounds(
     offsetPoint(center, -SEARCH_RADIUS_M, -SEARCH_RADIUS_M),
     offsetPoint(center, SEARCH_RADIUS_M, SEARCH_RADIUS_M),
   )
-  map.fitBounds(bounds, { padding: { top: 70, bottom: 50, left: side, right: side }, essential: true })
+  map.fitBounds(bounds, { padding: { top: 70, bottom: 50, left: 24, right: 24 }, essential: true })
 }
 
 type Group = { stops: BusStop[]; closest: boolean; x: number; y: number }
