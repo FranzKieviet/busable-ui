@@ -219,7 +219,7 @@ export default function PlacesList({ onSelect }: Props) {
     return (
       <Stack spacing={1} sx={{ alignItems: 'center', py: 4, color: 'text.secondary', textAlign: 'center' }}>
         <StorefrontOutlinedIcon sx={{ fontSize: 36, opacity: 0.6 }} />
-        <Typography variant="body2">Pick a bus number on a stop to see places along that route.</Typography>
+        <Typography variant="body2">Pick a bus to see places along its route.</Typography>
       </Stack>
     )
   }

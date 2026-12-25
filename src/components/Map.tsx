@@ -94,6 +94,8 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
   const [loaded, setLoaded] = useState(false)
   const mapRef = useRef<any>(null)
   const markersRef = useRef<Record<string, any>>({})
+  // whether a route was showing, so deselecting it can move the map back to the searched location
+  const hadRouteRef = useRef(false)
   const { stops, searchedLocation, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
   const { visiblePlaces: places, setHighlightedPlaceId, downstream, downstreamStops } = usePlaces()
@@ -310,7 +312,12 @@ export default function Map({ center = [-122.2578, 37.8721], zoom = 15 }: Props)
       try { markersRef.current[k].remove() } catch (_) {}
       delete markersRef.current[k]
     })
-    if (!downstream) return
+    if (!downstream) {
+      if (hadRouteRef.current && searchedLocation) map.flyTo({ center: searchedLocation, zoom: 15, essential: true })
+      hadRouteRef.current = false
+      return
+    }
+    hadRouteRef.current = true
 
     const color = downstream.route ? routeColor(downstream.route) : '#1e3a8a'
 

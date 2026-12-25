@@ -1,9 +1,8 @@
 "use client"
 
 import React from "react"
-import { Box, ButtonBase, Stack, Typography } from "@mui/material"
+import { Box, ButtonBase, Typography } from "@mui/material"
 import type { SxProps, Theme } from "@mui/material"
-import PlaceOutlinedIcon from "@mui/icons-material/PlaceOutlined"
 
 type ListCardProps = {
   title: React.ReactNode
@@ -16,7 +15,7 @@ type ListCardProps = {
   sx?: SxProps<Theme>
 }
 
-// Card shell shared by the bus stop and places lists: bold title, then whatever the list adds below
+// Card shell for the places list: bold title, then whatever the list adds below
 export function ListCard({ title, corner, cornerWidth = 32, children, onClick, cardRef, sx }: ListCardProps) {
   return (
     // A div (not a <button>) so cards can contain their own buttons
@@ -53,18 +52,5 @@ export function ListCard({ title, corner, cornerWidth = 32, children, onClick, c
       {corner && <Box sx={{ position: 'absolute', top: 12, right: 12 }}>{corner}</Box>}
       {children}
     </ButtonBase>
-  )
-}
-
-// Light-blue "lat, lon" line with a pin icon. coords are [lon, lat].
-export function CoordsLine({ coords }: { coords: [number, number] }) {
-  const [lon, lat] = coords
-  return (
-    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mt: 0.5, color: '#8ad4ff' }}>
-      <PlaceOutlinedIcon sx={{ fontSize: 16 }} />
-      <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-        {lat.toFixed(5)}, {lon.toFixed(5)}
-      </Typography>
-    </Stack>
   )
 }

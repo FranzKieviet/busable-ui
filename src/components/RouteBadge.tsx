@@ -5,6 +5,7 @@ import { Box, ButtonBase } from "@mui/material"
 import NorthEastIcon from "@mui/icons-material/NorthEast"
 import SouthWestIcon from "@mui/icons-material/SouthWest"
 import type { BusRoute } from "@/context/BusStopsContext"
+import { NAVY } from "@/theme"
 
 // Fallback palette for routes that don't come with a route_color
 const ROUTE_COLORS = ['#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c', '#0891b2', '#db2777', '#4f46e5', '#ca8a04', '#0d9488']
@@ -28,12 +29,82 @@ type BadgeProps = {
   onClick?: () => void
 }
 
+// Small arrow on a badge's bottom-right corner: ↗ outbound, ↙ inbound. The badge must be position: relative.
+function DirectionPip({ route }: { route: BusRoute }) {
+  if (route.direction == null) return null
+  const color = routeColor(route)
+  const DirectionIcon = route.direction === 0 ? NorthEastIcon : SouthWestIcon
+  return (
+    <Box
+      component="span"
+      role="img"
+      aria-label={DIRECTION_LABELS[route.direction]}
+      title={DIRECTION_LABELS[route.direction]}
+      sx={{
+        position: 'absolute',
+        right: -4,
+        bottom: -4,
+        width: 15,
+        height: 15,
+        borderRadius: '50%',
+        bgcolor: '#fff',
+        border: '1.5px solid',
+        borderColor: color,
+        color,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <DirectionIcon sx={{ fontSize: 10 }} />
+    </Box>
+  )
+}
+
+// Dark text on light route colors (e.g. yellow lines), white on the rest
+function circleTextColor(hex: string): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
+  if (!m) return '#fff'
+  const [r, g, b] = m.slice(1).map((c) => parseInt(c, 16))
+  return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? NAVY : '#fff'
+}
+
+// Bus-number circle at the start of each row in the stops panel; long names stretch it into a pill.
+// A plain span, unlike RouteBadge, because the row around it is already a button.
+export function RouteCircle({ route }: { route: BusRoute }) {
+  const label = route.route_short_name
+  const color = routeColor(route)
+  return (
+    <Box
+      component="span"
+      sx={{
+        position: 'relative',
+        flexShrink: 0,
+        minWidth: 36,
+        height: 36,
+        px: label.length > 3 ? 1 : 0,
+        borderRadius: 999,
+        bgcolor: color,
+        color: circleTextColor(color),
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: label.length > 2 ? 12 : 14,
+        fontWeight: 700,
+        lineHeight: 1,
+      }}
+    >
+      {label}
+      <DirectionPip route={route} />
+    </Box>
+  )
+}
+
 // Colored bus-number circle with a direction pip (↗ outbound, ↙ inbound)
 export default function RouteBadge({ route, selected, onClick }: BadgeProps) {
   const label = route.route_short_name
   const color = routeColor(route)
   const direction = route.direction != null ? DIRECTION_LABELS[route.direction] : undefined
-  const DirectionIcon = route.direction === 0 ? NorthEastIcon : SouthWestIcon
   return (
     <ButtonBase
       title={[label, direction, route.route_long_name].filter(Boolean).join(' · ')}
@@ -74,28 +145,7 @@ export default function RouteBadge({ route, selected, onClick }: BadgeProps) {
       }}
     >
       {label}
-      {direction && (
-        <Box
-          aria-label={direction}
-          sx={{
-            position: 'absolute',
-            right: -4,
-            bottom: -4,
-            width: 15,
-            height: 15,
-            borderRadius: '50%',
-            bgcolor: '#fff',
-            border: '1.5px solid',
-            borderColor: color,
-            color,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <DirectionIcon sx={{ fontSize: 10 }} />
-        </Box>
-      )}
+      <DirectionPip route={route} />
     </ButtonBase>
   )
 }

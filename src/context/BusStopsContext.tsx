@@ -8,6 +8,8 @@ export type BusRoute = {
   route_short_name: string
   route_long_name: string
   route_color?: string
+  // name of the last stop in this direction; missing if the API doesn't know it
+  destination?: string
   // GTFS direction_id: 0 = outbound, 1 = inbound (by convention; agencies define the exact meaning)
   direction?: 0 | 1
 }
@@ -54,6 +56,7 @@ function parseRoutes(raw: unknown): BusRoute[] {
         route_short_name: shortName,
         route_long_name: obj.longName ?? obj.route_long_name ?? '',
         route_color: obj.color ?? obj.route_color,
+        destination: obj.destination || undefined,
         direction: parseDirection(obj, routeId),
       }]
     } catch {
@@ -68,11 +71,7 @@ type Ctx = {
   // React state updater function that either accepts a new array of busStops or will accept the previous state and return a new array of busStops
   setStops: React.Dispatch<React.SetStateAction<BusStop[]>>
   // refreshStops allows consumers to request stops from the server (options: lat, lon)
-  // uniqueOnly overrides the context value for this call (useful right after toggling it)
-  refreshStops?: (opts?: { lat?: number; lon?: number; uniqueOnly?: boolean }) => Promise<void>
-  // when true, stop searches send uniqueOnly=true to the API
-  uniqueOnly: boolean
-  setUniqueOnly: (v: boolean) => void
+  refreshStops?: (opts?: { lat?: number; lon?: number }) => Promise<void>
   // stop picked on the map that the list should scroll to and flash; cleared once handled
   highlightedStopId: string | null
   setHighlightedStopId: (id: string | null) => void
@@ -90,10 +89,9 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
   const [stops, setStops] = useState<BusStop[]>([])
   const [loading, setLoading] = useState(false)
   const [searchedLocation, setSearchedLocation] = useState<[number, number] | null>(null)
-  const [uniqueOnly, setUniqueOnly] = useState(false)
   const [highlightedStopId, setHighlightedStopId] = useState<string | null>(null)
 
-  async function refreshStops(opts?: { lat?: number; lon?: number; uniqueOnly?: boolean }) {
+  async function refreshStops(opts?: { lat?: number; lon?: number }) {
     setLoading(true)
     try {
       // Build the upstream path + query (client-side) and send it to the server for proxying.
@@ -101,7 +99,6 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
       const epParams = new URLSearchParams()
       if (typeof opts?.lat === 'number') epParams.set('latitude', String(opts.lat))
       if (typeof opts?.lon === 'number') epParams.set('longitude', String(opts.lon))
-      if (opts?.uniqueOnly ?? uniqueOnly) epParams.set('uniqueOnly', 'true')
       const endpointFull = endpointBase + (epParams.toString() ? `?${epParams.toString()}` : '')
 
       const url = `${process.env.NEXT_PUBLIC_BASE_PATH}/api/stops?endpoint=${encodeURIComponent(endpointFull)}`
@@ -150,7 +147,7 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <BusStopsContext.Provider value={{ stops, setStops, refreshStops, uniqueOnly, setUniqueOnly, highlightedStopId, setHighlightedStopId, loading, searchedLocation, setSearchedLocation }}>
+    <BusStopsContext.Provider value={{ stops, setStops, refreshStops, highlightedStopId, setHighlightedStopId, loading, searchedLocation, setSearchedLocation }}>
       {children}
     </BusStopsContext.Provider>
   )

@@ -29,7 +29,7 @@ const NEEDS_DARK_LABEL = new Set([
   "yarts",
 ])
 
-export const LOGO_MAX_WIDTH = 54
+const LOGO_MAX_WIDTH = 54
 const LOGO_MAX_HEIGHT = 34
 
 export type AgencyLogo = { src: StaticImageData; width: number; height: number; darkLabel: boolean }

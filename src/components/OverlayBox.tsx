@@ -7,6 +7,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import SignpostIcon from '@mui/icons-material/Signpost'
 import MyLocationIcon from '@mui/icons-material/MyLocation'
 import CloseIcon from '@mui/icons-material/Close'
+import { NAVY } from '@/theme'
 
 type Props = {
   children?: ReactNode
@@ -22,6 +23,10 @@ type Props = {
   // panel title shown top-left, with optional secondary text (e.g. a result count) beside it
   title?: ReactNode
   titleAside?: ReactNode
+  // optional highlighted pill in the panel's top-right corner (e.g. a result count)
+  cornerLabel?: ReactNode
+  // optional line of secondary text under the title
+  subtitle?: ReactNode
   // optional callbacks for the three header buttons (rendered top-right)
   onBusStopsClick?: () => void
   onLocateClick?: () => void
@@ -74,6 +79,8 @@ export default function OverlayBox({
   ariaLabel,
   title,
   titleAside,
+  cornerLabel,
+  subtitle,
   onBusStopsClick,
   onLocateClick,
   onCloseClick,
@@ -95,7 +102,7 @@ export default function OverlayBox({
   const hiddenTransform = dockLeft
     ? { xs: "translateX(-100%)", md: `translateX(calc(-100% - ${offset}px))` }
     : { xs: "translateX(100%)", md: `translateX(calc(100% + ${offset}px))` }
-  const name = typeof title === "string" ? title : "panel"
+  const name = tabLabel ?? (typeof title === "string" ? title : "panel")
   const ChevronIcon = dockLeft === collapsed ? ChevronRightIcon : ChevronLeftIcon
 
   return (
@@ -162,7 +169,7 @@ export default function OverlayBox({
       {/* Header: title on the left; buttons on the right, each only shown when its callback is provided */}
       {(title || onBusStopsClick || onLocateClick || onCloseClick) && (
         // baseline alignment sits the small count on the title's text line instead of floating mid-height
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: subtitle ? 0 : 1.5 }}>
           {title && (
             <Typography variant="h6" sx={{ fontWeight: 700 }}>
               {title}
@@ -174,6 +181,14 @@ export default function OverlayBox({
             </Typography>
           )}
           <Box sx={{ flex: 1 }} />
+          {cornerLabel && (
+            <Box
+              component="span"
+              sx={{ flexShrink: 0, px: 1.25, py: 0.5, borderRadius: 999, bgcolor: 'primary.main', color: NAVY, fontSize: 13, fontWeight: 700, lineHeight: 1.3, whiteSpace: 'nowrap' }}
+            >
+              {cornerLabel}
+            </Box>
+          )}
           {onBusStopsClick && (
             <IconButton size="small" aria-label="bus stops" onClick={onBusStopsClick}>
               <SignpostIcon fontSize="small" />
@@ -190,6 +205,11 @@ export default function OverlayBox({
             </IconButton>
           )}
         </Box>
+      )}
+      {subtitle && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          {subtitle}
+        </Typography>
       )}
       <PanelCollapsedContext.Provider value={collapsed}>{children}</PanelCollapsedContext.Provider>
       </Box>

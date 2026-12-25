@@ -4,7 +4,6 @@ import OverlayBox from "./OverlayBox"
 import AddressSearch from "./AddressSearch"
 import BusStopsList from "./BusStopsList"
 import { useBusStops } from "@/context/BusStopsContext"
-import { FormControlLabel, Switch, Typography } from "@mui/material"
 import { useSearchParams } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import HelpTip from "./HelpTip"
@@ -15,7 +14,7 @@ type Props = {
 }
 
 export default function LeftOverlay({ collapsed, onToggleCollapsed }: Props) {
-  const { stops, searchedLocation, refreshStops, uniqueOnly, setUniqueOnly } = useBusStops()
+  const { stops, refreshStops } = useBusStops()
 
   // An address picked on the welcome page arrives as ?q=<label>&lat=&lon=
   const params = useSearchParams()
@@ -44,8 +43,9 @@ export default function LeftOverlay({ collapsed, onToggleCollapsed }: Props) {
       collapsed={collapsed}
       onToggleCollapsed={onToggleCollapsed}
       tabLabel="Stops"
-      title="Nearby Stops"
-      titleAside={stops.length > 0 ? `${stops.length} found` : undefined}
+      title="Pick a transit stop"
+      cornerLabel={stops.length > 0 ? `${stops.length} nearby` : undefined}
+      subtitle="See the places it can take you."
     >
       <div style={{ marginBottom: 8 }}>
         <div ref={setSearchEl}>
@@ -54,25 +54,6 @@ export default function LeftOverlay({ collapsed, onToggleCollapsed }: Props) {
         <HelpTip id="search" anchorEl={searchEl} placement="right">
           Search for your address here to see all the bus stops near you.
         </HelpTip>
-        <FormControlLabel
-          sx={{ mt: 0.5, ml: 0 }}
-          label={<Typography variant="body2">Unique routes only</Typography>}
-          control={
-            <Switch
-              size="small"
-              checked={uniqueOnly}
-              onChange={(e) => {
-                const value = e.target.checked
-                setUniqueOnly(value)
-                // Re-run the current search so the list reflects the new setting
-                if (searchedLocation && refreshStops) {
-                  const [lon, lat] = searchedLocation
-                  refreshStops({ lat, lon, uniqueOnly: value })
-                }
-              }}
-            />
-          }
-        />
       </div>
 
       <BusStopsList />
