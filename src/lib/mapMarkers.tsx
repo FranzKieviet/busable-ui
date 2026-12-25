@@ -1,7 +1,7 @@
 import * as maplibregl from "maplibre-gl"
 import type { Place } from "@/context/PlacesContext"
 import { PLACE_CATEGORY_BY_ID, type PlaceCategoryId } from "@/lib/placeCategories"
-import { NAVY } from "@/theme"
+import { ACCENT, NAVY } from "@/theme"
 
 type Point = [number, number]
 
@@ -215,6 +215,13 @@ export function addRouteStop(map: any, coords: Point, { label, popupText, color,
   return addMarker(map, el, coords, popupText, size / 2 + 3)
 }
 
+// Stop on the route that's filtered out: a small faint dot, so it's clear there is a stop there
+export function addHiddenStop(map: any, coords: Point, name: string) {
+  const el = circle(9, 'white', '2px solid #7c8598', `${name} (hidden by the filter)`)
+  Object.assign(el.style, { cursor: 'default', zIndex: '1' })
+  return new (maplibregl as any).Marker({ element: el, opacity: '0.75' }).setLngLat(coords).addTo(map)
+}
+
 /**
  * Returns a function that puts each stop's name on its right, or on its left if it would run past
  * `rightEdge`, and hides names that would cover one already shown, e.g. when zoomed out. Markers are in
@@ -261,6 +268,21 @@ export function addPlaceMarker(map: any, p: Place, named: boolean, onClick: () =
   if (named) el.dataset.name = p.name
   el.addEventListener('click', onClick)
   return addMarker(map, el, p.coords, p.name, size / 2 + 5)
+}
+
+// The selected place: larger, ringed in the color that selected rows have in the panel, and always named.
+// The name goes on the side away from the stop, clear of the walk.
+export function addSelectedPlaceMarker(map: any, p: Place, stop: Point | undefined, onClick: () => void) {
+  const size = 32
+  const el = categoryIcon(p.group, size, `${p.name}. Click to show all places.`)
+  Object.assign(el.style, { zIndex: '4', boxShadow: `0 0 0 4px ${ACCENT}, 0 2px 8px 4px rgba(0,0,0,0.35)` })
+  const label = nameLabel(PLACE_NAME_CLASS, p.name, size + 5, `700 13px ${FONT}`)
+  // On phones there's no room beside it, so it goes underneath
+  if (map.getContainer().clientWidth < 700) Object.assign(label.style, { left: '50%', top: `${size + 12}px`, transform: 'translateX(-50%)' })
+  else if (stop && stop[0] > p.coords[0]) Object.assign(label.style, { left: 'auto', right: `${size + 5}px` })
+  el.appendChild(label)
+  el.addEventListener('click', onClick)
+  return new (maplibregl as any).Marker({ element: el }).setLngLat(p.coords).addTo(map)
 }
 
 const PLACE_NAME_FONT = '600 11px'

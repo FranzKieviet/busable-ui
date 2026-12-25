@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Box, Button, IconButton, Typography } from "@mui/material"
 import CloseIcon from "@mui/icons-material/Close"
 import FilterListIcon from "@mui/icons-material/FilterList"
-import PlaceCategoryFilter from "./PlaceCategoryFilter"
+import PlacesFilter from "./PlacesFilter"
 import HelpTip from "./HelpTip"
 import { RouteCircle } from "./RouteBadge"
 import { usePlaces } from "@/context/PlacesContext"
@@ -63,9 +63,9 @@ export default function PlacesHeader() {
         )}
       </Box>
       <HelpTip id="categories" anchorEl={filterEl} placement="right" show={places.length > 0}>
-        Choose which types of places to see here.
+        Choose which stops and types of places to see here.
       </HelpTip>
-      {filterOpen && places.length > 0 && <PlaceCategoryFilter />}
+      {filterOpen && places.length > 0 && <PlacesFilter />}
     </Box>
   )
 }

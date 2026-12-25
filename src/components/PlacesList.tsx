@@ -1,14 +1,16 @@
 "use client"
 
 import React from "react"
-import { Box, ButtonBase, CircularProgress, Link, Stack, Typography } from "@mui/material"
+import { Box, Button, ButtonBase, CircularProgress, Link, Stack, Typography } from "@mui/material"
+import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined"
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus"
 import { usePlaces } from "@/context/PlacesContext"
 import type { Place } from "@/context/PlacesContext"
 import { useBusStops } from "@/context/BusStopsContext"
 import { PLACE_CATEGORY_BY_ID } from "@/lib/placeCategories"
-import { formatDistance, formatMinutes, groupByStop, rideSegment, SEGMENT_MIN, segmentOpacity } from "@/lib/trip"
+import { formatDistance, formatMinutes, groupByStop, hiddenText, NEAR_START_M, rideSegment, SEGMENT_MIN, segmentOpacity } from "@/lib/trip"
 import type { StopGroup } from "@/lib/trip"
 import type { WalkingRoute } from "@/lib/walkingRoute"
 import { NAVY } from "@/theme"
@@ -42,12 +44,16 @@ function CategoryIcon({ place }: { place: Place }) {
 type PlaceRowProps = {
   place: Place
   origin?: [number, number] | null
+  selected: boolean
+  // the walk from the stop, known once the place is selected
+  walk: WalkingRoute | null
   onClick: () => void
   rowRef: (el: HTMLElement | null) => void
 }
 
-// Clicking anywhere on the row except the Google Maps link shows the place on the map
-function PlaceRow({ place, origin, onClick, rowRef }: PlaceRowProps) {
+// Clicking anywhere on the row except the Google Maps link shows the place and the walk to it on the map.
+// Selected, it looks like a selected bus.
+function PlaceRow({ place, origin, selected, walk, onClick, rowRef }: PlaceRowProps) {
   return (
     <Box
       component="li"
@@ -61,15 +67,17 @@ function PlaceRow({ place, origin, onClick, rowRef }: PlaceRowProps) {
         p: 0.5,
         borderRadius: 2,
         scrollMarginTop: '40px',
-        transition: 'background-color 150ms',
-        '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' },
+        ...(selected
+          ? { bgcolor: 'primary.main', color: NAVY }
+          : { transition: 'background-color 150ms', '&:hover': { bgcolor: 'rgba(255,255,255,0.08)' } }),
       }}
     >
       <CategoryIcon place={place} />
-      <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
         <ButtonBase
           disableRipple
-          title="Show on map"
+          aria-pressed={selected}
+          title={selected ? 'Show all places' : 'Show on map'}
           onClick={onClick}
           sx={{
             position: 'static',
@@ -86,19 +94,26 @@ function PlaceRow({ place, origin, onClick, rowRef }: PlaceRowProps) {
         >
           {place.name}
         </ButtonBase>
-        <Typography component="div" sx={{ fontSize: 12, lineHeight: 1.4, color: 'text.secondary' }}>
-          {place.distanceToStopM != null && `${formatDistance(place.distanceToStopM)} walk · `}
+        <Typography component="div" sx={{ fontSize: 12, lineHeight: 1.4, color: selected ? NAVY : 'text.secondary' }}>
+          {walk ? `${walkText(walk)} · ` : place.distanceToStopM != null && `${formatDistance(place.distanceToStopM)} walk · `}
           <Link
             href={googleTransitUrl(place.coords, origin)}
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Directions to ${place.name} in Google Maps`}
-            sx={{ position: 'relative', zIndex: 1, color: '#a9dfff', textDecorationColor: 'inherit' }}
+            sx={{ position: 'relative', zIndex: 1, color: selected ? NAVY : '#a9dfff', textDecorationColor: 'inherit' }}
           >
             Google Maps
           </Link>
         </Typography>
       </Box>
+      {selected && (
+        // clicking again goes back to all the places
+        <Box component="span" sx={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', pr: 0.5, fontSize: 12, fontWeight: 700 }}>
+          <ArrowBackSharpIcon aria-hidden sx={{ fontSize: 18, mr: 0.5 }} />
+          Back
+        </Box>
+      )}
     </Box>
   )
 }
@@ -136,14 +151,14 @@ function rideText({ stopsFromOrigin: stops, travelTimeSec }: StopGroup) {
 }
 
 // "4 min walk · 320 m", or "about 4 min walk" when it's only an estimate
-function walkText({ timeSec, distanceM, path }: WalkingRoute) {
+function walkText({ timeSec, distanceM, estimated }: WalkingRoute) {
   const time = `${formatMinutes(Math.max(1, Math.round(timeSec / 60)))} walk`
-  return path.length > 0 ? `${time} · ${formatDistance(distanceM)}` : `about ${time}`
+  return estimated ? `about ${time}` : `${time} · ${formatDistance(distanceM)}`
 }
 
 // The ride as a dotted line: where you get on, then each stop with the places near it
 export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }) {
-  const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, focusPlace } = usePlaces()
+  const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace, hiddenStopIds, hiddenPlaceCount, setHideNearStops } = usePlaces()
   const { searchedLocation } = useBusStops()
   // When a place is clicked on the map: scroll to it in the panel and flash it
   const { cardRef, showSpacer } = useScrollToCard(highlightedPlaceId, clearHighlight, loading)
@@ -152,8 +167,8 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
     setHighlightedPlaceId(null)
   }
 
-  // Nothing near the first stops, but there may be farther along
-  if (loading || (places.length === 0 && loadingMore)) {
+  // Nothing to show near the first stops, but there may be farther along
+  if (loading || (visiblePlaces.length === 0 && loadingMore)) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
         <CircularProgress size={28} />
@@ -172,10 +187,25 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
     )
   }
 
+  // Short rides can end before getting far enough from the start
+  if (places.every((p) => p.closestStopId && hiddenStopIds.has(p.closestStopId))) {
+    return (
+      <Stack spacing={1.5} sx={{ alignItems: 'center', py: 4, color: 'text.secondary', textAlign: 'center' }}>
+        <VisibilityOffIcon sx={{ fontSize: 36, opacity: 0.6 }} />
+        <Typography variant="body2">
+          {`${hiddenPlaceCount} ${hiddenPlaceCount === 1 ? 'place is' : 'places are'} hidden, because this ride stays within ${formatDistance(NEAR_START_M)} of the start and you could walk instead.`}
+        </Typography>
+        <Button size="small" variant="outlined" onClick={() => setHideNearStops(false)} sx={{ textTransform: 'none', fontWeight: 600 }}>
+          Show them anyway
+        </Button>
+      </Stack>
+    )
+  }
+
   if (visiblePlaces.length === 0) {
     return (
       <Typography variant="body2" sx={{ py: 4, color: 'text.secondary', textAlign: 'center' }}>
-        No places match the selected categories.
+        No places match the filter.
       </Typography>
     )
   }
@@ -216,12 +246,24 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
             </Box>
           </Box>
         )}
+        {hiddenStopIds.size > 0 && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: `${RAIL + 10}px`, mb: 2, pl: 1.25, pr: 0.5, py: 0.75, borderRadius: 2, border: '1px dashed rgba(255,255,255,0.4)' }}>
+            <VisibilityOffIcon aria-hidden sx={{ flexShrink: 0, fontSize: 18, color: 'text.secondary' }} />
+            <Typography sx={{ flex: 1, fontSize: 12, lineHeight: 1.4 }}>
+              {`${hiddenText(hiddenStopIds.size, hiddenPlaceCount)}, since you could walk there.`}
+            </Typography>
+            <Button size="small" onClick={() => setHideNearStops(false)} sx={{ flexShrink: 0, minWidth: 0, textTransform: 'none', fontWeight: 700 }}>
+              Show
+            </Button>
+          </Box>
+        )}
         {[...segments].map(([segment, groups]) => (
           <Box
             key={segment}
             data-segment={segment}
             sx={{
-              opacity: segmentOpacity(segment),
+              // solid while the selected place is in it, so that stands out
+              opacity: groups.some((g) => g.places.some((p) => p.id === selectedPlace?.id)) ? 1 : segmentOpacity(segment),
               // Later segments arrive after the first, so they fade in rather than pop up
               ...(segment > 0 && {
                 '@keyframes segment-in': { from: { opacity: 0 } },
@@ -264,9 +306,11 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
                       key={p.id}
                       place={p}
                       origin={searchedLocation}
+                      selected={p.id === selectedPlace?.id}
+                      walk={p.id === selectedPlace?.id ? walkToPlace : null}
                       onClick={() => {
-                        focusPlace(p)
-                        onShowOnMap?.()
+                        togglePlace(p.id)
+                        if (p.id !== selectedPlace?.id) onShowOnMap?.()
                       }}
                       rowRef={cardRef(p.id)}
                     />

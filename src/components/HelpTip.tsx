@@ -16,11 +16,14 @@ type Props = {
   placement?: PopperPlacementType
   // extra condition for showing (e.g. only once results have loaded)
   show?: boolean
+  // only show it on the first visit, even if it's never closed
+  once?: boolean
   children: React.ReactNode
 }
 
 const storageKey = (id: string) => `busable:help-tip:${id}`
-const ARROW = 12
+// side of the square that makes the arrow; half of it sticks out of the tip
+const ARROW = 16
 // how long a panel takes to slide back in; tips wait for it so they measure the final position
 const PANEL_SLIDE_MS = 320
 
@@ -29,7 +32,7 @@ const PANEL_SLIDE_MS = 320
  * (so their scrolling doesn't clip it), follows the anchor when the panel scrolls, hides while the
  * anchor is scrolled out of view or its panel is collapsed, and stays closed once dismissed.
  */
-export default function HelpTip({ id, anchorEl, placement = "right", show = true, children }: Props) {
+export default function HelpTip({ id, anchorEl, placement = "right", show = true, once = false, children }: Props) {
   const collapsed = useContext(PanelCollapsedContext)
   // start hidden and read the saved choice after mount (localStorage isn't available during SSR)
   const [dismissed, setDismissed] = useState(true)
@@ -54,8 +57,7 @@ export default function HelpTip({ id, anchorEl, placement = "right", show = true
     return () => window.clearTimeout(t)
   }, [collapsed])
 
-  function dismiss() {
-    setDismissed(true)
+  function remember() {
     try {
       localStorage.setItem(storageKey(id), "1")
     } catch {
@@ -63,7 +65,18 @@ export default function HelpTip({ id, anchorEl, placement = "right", show = true
     }
   }
 
+  function dismiss() {
+    setDismissed(true)
+    remember()
+  }
+
   const open = show && !dismissed && panelSettled && !!anchorEl
+
+  // Stays open for now, but won't come back on the next visit
+  useEffect(() => {
+    if (once && open) remember()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [once, open])
 
   return (
     <Popper
@@ -110,7 +123,14 @@ export default function HelpTip({ id, anchorEl, placement = "right", show = true
         <Box
           ref={setArrowEl}
           className="help-tip-arrow"
-          sx={{ position: "absolute", width: ARROW, height: ARROW, bgcolor: ACCENT, transform: "rotate(45deg)" }}
+          // The popper sets this element's transform to position it, so the square that makes the point is turned
+          // inside it; turning the element itself would be overwritten
+          sx={{
+            position: "absolute",
+            width: ARROW,
+            height: ARROW,
+            "&::before": { content: '""', position: "absolute", inset: 0, bgcolor: ACCENT, borderRadius: "2px", transform: "rotate(45deg)" },
+          }}
         />
         <Typography variant="body2" sx={{ position: "relative", fontWeight: 600, lineHeight: 1.35, pt: 0.25 }}>
           {children}
