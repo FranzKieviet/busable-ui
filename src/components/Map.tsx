@@ -14,7 +14,9 @@ import { BLANK_STYLE, MAP_STYLE_URL, MAP_WORKER_URL, simplifyStyle } from '@/lib
 import { drawArea, fitSearchArea, showNearbyStops } from '@/lib/nearbyStopsMap'
 import { showPlaces } from '@/lib/placesMap'
 import { shortStopNames, smoothLine } from '@/lib/routeMap'
+import { pickStartOnClick } from '@/lib/startPicker'
 import { hiddenText, NEAR_START_M, rideSegment, segmentOpacity } from '@/lib/trip'
+import { useSetStart } from '@/lib/useSetStart'
 import { NAVY } from '@/theme'
 import { routeColor } from './RouteBadge'
 
@@ -51,6 +53,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   const { stops, searchedLocation, searchedLabel, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
   const { visiblePlaces: places, setHighlightedPlaceId, selectedPlace, togglePlace, downstream, downstreamStops, hiddenStopIds, hiddenPlaceCount, setHideNearStops, walkToStop, walkToPlace } = usePlaces()
+  const setStart = useSetStart()
   const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY
 
 
@@ -105,6 +108,16 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   function settleInset(map: any) {
     if (map.getPadding().left !== leftInsetRef.current) map.setPadding({ left: leftInsetRef.current })
   }
+
+  // Clicking an empty spot offers to start from there. The ref keeps an open popup from closing on each render.
+  const setStartRef = useRef(setStart)
+  useEffect(() => {
+    setStartRef.current = setStart
+  })
+  useEffect(() => {
+    if (!mapRef.current) return
+    return pickStartOnClick(mapRef.current, (coords, label) => setStartRef.current(coords, label))
+  }, [center, zoom])
 
   // After a search: the start, the search area and the stops in it. Hidden once a bus is picked (or
   // places are showing), when only the picked route's stops matter.

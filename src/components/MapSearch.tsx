@@ -48,7 +48,7 @@ export default function MapSearch() {
         <AddressSearch mode="stops" initialQuery={initialQuery} />
       </Box>
       <HelpTip id="search" anchorEl={searchEl} placement="right">
-        Search for your address here to see all the bus stops near you.
+        Search for your address here, or click a spot on the map, to see all the bus stops near you.
       </HelpTip>
     </>
   )

@@ -15,6 +15,7 @@ import type { StopGroup } from "@/lib/trip"
 import type { WalkingRoute } from "@/lib/walkingRoute"
 import { NAVY } from "@/theme"
 import { routeColor } from "./RouteBadge"
+import { useSetStart } from "@/lib/useSetStart"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 
 // Width of the dotted line's column, which the stop dots are centered in
@@ -48,12 +49,14 @@ type PlaceRowProps = {
   // the walk from the stop, known once the place is selected
   walk: WalkingRoute | null
   onClick: () => void
+  // makes this place the address to start from
+  onStartHere: () => void
   rowRef: (el: HTMLElement | null) => void
 }
 
 // Clicking anywhere on the row except the Google Maps link shows the place and the walk to it on the map.
 // Selected, it looks like a selected bus.
-function PlaceRow({ place, origin, selected, walk, onClick, rowRef }: PlaceRowProps) {
+function PlaceRow({ place, origin, selected, walk, onClick, onStartHere, rowRef }: PlaceRowProps) {
   return (
     <Box
       component="li"
@@ -105,6 +108,15 @@ function PlaceRow({ place, origin, selected, walk, onClick, rowRef }: PlaceRowPr
           >
             Google Maps
           </Link>
+          {selected && (
+            <Link
+              component="button"
+              onClick={onStartHere}
+              sx={{ position: 'relative', zIndex: 1, display: 'block', font: 'inherit', color: NAVY, textDecorationColor: 'inherit' }}
+            >
+              Start from here
+            </Link>
+          )}
         </Typography>
       </Box>
       {selected && (
@@ -160,6 +172,7 @@ function walkText({ timeSec, distanceM, estimated }: WalkingRoute) {
 export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }) {
   const { places, visiblePlaces, loading, loadingMore, downstream, downstreamStops, walkToStop, highlightedPlaceId, setHighlightedPlaceId, selectedPlace, togglePlace, walkToPlace, hiddenStopIds, hiddenPlaceCount, setHideNearStops } = usePlaces()
   const { searchedLocation } = useBusStops()
+  const setStart = useSetStart()
   // When a place is clicked on the map: scroll to it in the panel and flash it
   const { cardRef, showSpacer } = useScrollToCard(highlightedPlaceId, clearHighlight, loading)
 
@@ -312,6 +325,7 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
                         togglePlace(p.id)
                         if (p.id !== selectedPlace?.id) onShowOnMap?.()
                       }}
+                      onStartHere={() => setStart(p.coords, p.name)}
                       rowRef={cardRef(p.id)}
                     />
                   ))}
