@@ -6,6 +6,7 @@ import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined"
 import ArrowForwardOutlinedIcon from "@mui/icons-material/ArrowForwardOutlined"
 import { useBusStops } from "@/context/BusStopsContext"
 import { usePlaces } from '@/context/PlacesContext'
+import { addressLabel } from '@/lib/geocoding'
 import { getLogger } from '@/lib/logger'
 
 // Suggestions are limited to California:
@@ -52,26 +53,8 @@ async function searchArea(text: string, rect: string, key: string): Promise<Addr
     const geom = f.geometry?.coordinates
     const lon = geom?.[0] ?? f.lon ?? f.longitude ?? f.properties?.lon
     const lat = geom?.[1] ?? f.lat ?? f.latitude ?? f.properties?.lat
-    return { label: suggestionLabel(f.properties ?? f, text), lon, lat }
+    return { label: addressLabel(f.properties ?? f, text), lon, lat }
   })
-}
-
-const CITY_OR_LARGER = new Set(['city', 'county', 'state', 'country', 'postcode'])
-
-// "<name or street address>[, <street address for a named place>], <city>", e.g.
-// "Oori Rice Triangles, 2177 Shattuck Avenue, Berkeley", "2000 Shattuck Avenue, Berkeley", "Fresno, CA"
-function suggestionLabel(r: any, text: string): string {
-  const primary: string = r.address_line1 || r.name || r.formatted?.split(',')[0] || text
-  const parts = [primary]
-  // A business or landmark: address_line1 is its name, so add where it is
-  // (unless the name is the street itself, e.g. a road named "Union Road")
-  if (r.name && r.street && primary === r.name) {
-    const street = [r.housenumber, r.street].filter(Boolean).join(' ')
-    if (street !== primary) parts.push(street)
-  }
-  // Cities and regions already read "Fresno, CA", so only add the city to anything smaller
-  if (r.city && !CITY_OR_LARGER.has(r.result_type) && r.city !== primary) parts.push(r.city)
-  return parts.join(', ')
 }
 
 // Combine each box's results in searchAreas order, dropping repeats (e.g. the same place found in
@@ -110,12 +93,21 @@ export default function AddressSearch({
   placeholder = 'Search by address',
   onSubmitEmpty,
 }: AddressSearchProps) {
-  const { refreshStops, setStops, setSearchedLocation } = useBusStops()
+  const { refreshStops, setStops, searchedLocation, setSearchedLocation, searchedLabel } = useBusStops()
   const { refreshPlaces, clearPlaces } = usePlaces()
   const [query, setQuery] = useState(initialQuery)
   const [suggestions, setSuggestions] = useState<any[]>([])
   const [suggestionsLoading, setSuggestionsLoading] = useState(false)
   const [open, setOpen] = useState(false)
+  // An address set elsewhere (clicked on the map) replaces what's in the box
+  const [shownFor, setShownFor] = useState(searchedLocation)
+  if (searchedLocation !== shownFor) {
+    setShownFor(searchedLocation)
+    if (searchedLocation && searchedLabel) {
+      setQuery(searchedLabel)
+      setSuggestions([])
+    }
+  }
   const fetchTimer = useRef<number | null>(null)
   // Incremented per request. While typing, a request is sent before the previous one returns,
   // so any response newer than the one on screen is shown; only waiting for the latest would

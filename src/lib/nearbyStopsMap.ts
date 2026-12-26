@@ -1,12 +1,11 @@
 import * as maplibregl from "maplibre-gl"
 import type { BusStop } from "@/context/BusStopsContext"
-import { addStopIcon, addStartMarker, circle, drawOnZoom, drawPath, FONT, NO_MERGE_ZOOM, STOP_BLUE, zoomInOn } from "@/lib/mapMarkers"
+import { addHiddenStop, addStopIcon, addStartMarker, circle, drawOnZoom, drawPath, FONT, NO_MERGE_ZOOM, STOP_BLUE, zoomInOn } from "@/lib/mapMarkers"
+import { formatDistance } from "@/lib/trip"
 import { NAVY } from "@/theme"
 
 type Point = [number, number]
 
-// The API's search radius when no distance is sent, which is how the stops are requested
-const SEARCH_RADIUS_M = 500
 // This many of the closest stops get a larger, darker icon
 const CLOSEST_COUNT = 5
 // Stops nearer than this on screen are merged into one numbered bubble. The closest stops only merge
@@ -30,10 +29,10 @@ export function drawArea(map: any, center: Point, radiusM: number, style: Partia
 }
 
 // Move the map so the whole search area is visible
-export function fitSearchArea(map: any, center: Point) {
+export function fitSearchArea(map: any, center: Point, radiusM: number) {
   const bounds = new (maplibregl as any).LngLatBounds(
-    offsetPoint(center, -SEARCH_RADIUS_M, -SEARCH_RADIUS_M),
-    offsetPoint(center, SEARCH_RADIUS_M, SEARCH_RADIUS_M),
+    offsetPoint(center, -radiusM, -radiusM),
+    offsetPoint(center, radiusM, radiusM),
   )
   map.fitBounds(bounds, { padding: { top: 70, bottom: 50, left: 24, right: 24 }, essential: true })
 }
@@ -74,10 +73,14 @@ function addBubble(map: any, stops: BusStop[]) {
 
 type NearbyOptions = {
   center: Point
+  // how far from the center was searched
+  radiusM: number
   // name of the searched place
   name: string
   // sorted by distance, closest first
   stops: BusStop[]
+  // stops the filter leaves out, drawn as faint dots
+  quietStops: BusStop[]
   onPick: (stopId: string) => void
 }
 
@@ -85,11 +88,11 @@ type NearbyOptions = {
  * The map after a search: the start, a dashed circle around the search area, and the stops inside it.
  * Returns a function that removes it all.
  */
-export function showNearbyStops(map: any, { center, name, stops, onPick }: NearbyOptions): () => void {
-  const removeRing = drawArea(map, center, SEARCH_RADIUS_M, { fill: 'rgba(30,58,138,0.07)', stroke: STOP_BLUE, strokeWidth: '1.25', strokeDasharray: '3 4' })
+export function showNearbyStops(map: any, { center, radiusM, name, stops, quietStops, onPick }: NearbyOptions): () => void {
+  const removeRing = drawArea(map, center, radiusM, { fill: 'rgba(30,58,138,0.07)', stroke: STOP_BLUE, strokeWidth: '1.25', strokeDasharray: '3 4' })
 
   const caption = document.createElement('div')
-  caption.textContent = `Stops within ${SEARCH_RADIUS_M} m`
+  caption.textContent = `Stops within ${formatDistance(radiusM)}`
   Object.assign(caption.style, {
     padding: '3px 8px',
     borderRadius: '4px',
@@ -99,10 +102,12 @@ export function showNearbyStops(map: any, { center, name, stops, onPick }: Nearb
     whiteSpace: 'nowrap',
     pointerEvents: 'none',
   })
-  const captionMarker = addAt(map, caption, offsetPoint(center, 0, -SEARCH_RADIUS_M))
+  const captionMarker = addAt(map, caption, offsetPoint(center, 0, -radiusM))
   // just below the circle, clear of stops near its edge
   captionMarker.setOffset([0, 22])
   const start = addStartMarker(map, center, name)
+
+  const dots = quietStops.map((s) => addHiddenStop(map, s.coords, `${s.name} (no places to ride to)`, () => onPick(s.id)))
 
   const removeStops = drawOnZoom(map, (zoom) => {
     start.placeCallout(stops.map((s) => s.coords))
@@ -117,6 +122,7 @@ export function showNearbyStops(map: any, { center, name, stops, onPick }: Nearb
 
   return () => {
     removeStops()
+    dots.forEach((dot) => dot.remove())
     captionMarker.remove()
     start.remove()
     removeRing()

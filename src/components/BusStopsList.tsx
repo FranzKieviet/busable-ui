@@ -2,19 +2,22 @@
 
 import React, { useEffect, useState } from "react"
 import Image from "next/image"
-import { Box, ButtonBase, CircularProgress, FormControlLabel, Stack, Switch, Typography } from "@mui/material"
+import { Box, Button, ButtonBase, CircularProgress, FormControlLabel, Stack, Switch, Typography } from "@mui/material"
 import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
 import ArrowForwardSharpIcon from "@mui/icons-material/ArrowForwardSharp"
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
 import DirectionsBusOutlinedIcon from "@mui/icons-material/DirectionsBusOutlined"
 import { useBusStops } from "@/context/BusStopsContext"
 import type { BusStop, BusRoute } from "@/context/BusStopsContext"
 import { usePlaces } from "@/context/PlacesContext"
 import { RouteCircle, routeKey } from "./RouteBadge"
+import { useHoverStop } from "@/lib/hoveredStop"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 import HelpTip from "./HelpTip"
 import { getAgencyLogo } from "@/lib/agencyLogos"
 import { getAgencyName } from "@/lib/agencyNames"
+import { formatDistance } from "@/lib/trip"
 import { NAVY } from "@/theme"
 
 // The API can list the same route/direction more than once; show each bus number + direction once.
@@ -136,6 +139,7 @@ const selectionFor = (stop: BusStop, r: BusRoute, start?: [number, number] | nul
 function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps) {
   const { downstream, loadDownstreamPlaces, clearPlaces } = usePlaces()
   const { searchedLocation } = useBusStops()
+  const hoverProps = useHoverStop(stop)
   const isSelected = (r: BusRoute) => downstream?.stopId === stop.id && downstream?.routeId === r.route_id
   const allRoutes = uniqueRoutes(stop)
   const routes = allRoutes.filter((r) => !collapsed || isSelected(r))
@@ -143,7 +147,21 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
 
   return (
     // Box a shade darker than the panel, grouping the stop with its buses
-    <Box ref={sectionRef} component="section" sx={{ p: 1.25, borderRadius: 3, bgcolor: 'rgba(10,31,68,0.45)', border: '1px solid', borderColor: 'divider', scrollMarginTop: '16px' }}>
+    <Box
+      ref={sectionRef}
+      component="section"
+      {...hoverProps}
+      sx={{
+        p: 1.25,
+        borderRadius: 3,
+        bgcolor: 'rgba(10,31,68,0.45)',
+        border: '1px solid',
+        borderColor: 'divider',
+        scrollMarginTop: '16px',
+        transition: 'border-color 150ms',
+        '@media (hover: hover)': { '&:hover': { borderColor: 'primary.main' } },
+      }}
+    >
       <Box component="h3" sx={{ m: 0, font: 'inherit' }}>
         <ButtonBase
           aria-expanded={!collapsed}
@@ -163,6 +181,9 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
               {stop.name}
             </Typography>
             <Typography component="span" sx={{ display: 'block', fontSize: 13, color: 'text.secondary' }}>{details}</Typography>
+            {stop.noPlaces && (
+              <Typography component="span" sx={{ display: 'block', fontSize: 12, fontStyle: 'italic', color: 'text.secondary' }}>No places to ride to</Typography>
+            )}
           </Box>
           <Typography component="span" sx={{ flexShrink: 0, fontSize: 12, fontWeight: 600, color: '#a9dfff' }}>
             {formatLines(allRoutes.length)}
@@ -189,11 +210,51 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
   )
 }
 
+// Looking 2.5 km away can find hundreds of stops, so the list is drawn this many at a time
+const PAGE_SIZE = 30
+
+// Calls onReach when it's about to scroll into view
+function ListEnd({ onReach }: { onReach: () => void }) {
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!el) return
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && onReach(), { rootMargin: '600px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [el, onReach])
+  return <Box ref={setEl} aria-hidden sx={{ height: '1px' }} />
+}
+
+// Says that more stops are nearby than the list shows, and why
+function QuietStopsNote({ count, onShow }: { count: number; onShow: () => void }) {
+  const [stops, are, their] = count === 1 ? ['stop', 'is', 'its'] : ['stops', 'are', 'their']
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, pl: 1.25, pr: 0.5, py: 0.75, borderRadius: 2, border: '1px dashed rgba(255,255,255,0.4)' }}>
+      <VisibilityOffIcon aria-hidden sx={{ flexShrink: 0, fontSize: 18, color: 'text.secondary' }} />
+      <Typography sx={{ flex: 1, fontSize: 12, lineHeight: 1.4 }}>
+        {`${count} more ${stops} nearby ${are} hidden, since ${their} buses don’t reach any places. On the map, ${count === 1 ? 'it’s a gray dot' : 'they’re gray dots'}.`}
+      </Typography>
+      <Button size="small" onClick={onShow} sx={{ flexShrink: 0, minWidth: 0, textTransform: 'none', fontWeight: 700 }}>
+        Show
+      </Button>
+    </Box>
+  )
+}
+
 export default function BusStopsList() {
-  const { stops, loading, searchedLocation, highlightedStopId, setHighlightedStopId } = useBusStops()
+  const { stops: allStops, hideQuietStops, setHideQuietStops, loading, searchedLocation, radiusM, highlightedStopId, setHighlightedStopId } = useBusStops()
   const { loadDownstreamPlaces } = usePlaces()
+  const quietCount = allStops.filter((s) => s.noPlaces).length
+  const stops = hideQuietStops ? allStops.filter((s) => !s.noPlaces) : allStops
   // When a stop is clicked on the map: scroll its section to the top of the panel, flash it and select its first bus
   const { cardRef, showSpacer } = useScrollToCard(highlightedStopId, clearHighlight, loading)
+
+  // How many stops are drawn so far, back to one page for each new list
+  const [drawn, setDrawn] = useState({ of: allStops, count: PAGE_SIZE })
+  const count = drawn.of === allStops ? drawn.count : PAGE_SIZE
+  // A stop picked on the map has to be drawn to scroll to it
+  const pickedIndex = stops.findIndex((s) => s.id === highlightedStopId)
+  if (pickedIndex >= count) setDrawn({ of: allStops, count: pickedIndex + PAGE_SIZE })
 
   // The switch collapses every stop; headings clicked since then are the exceptions
   const [allCollapsed, setAllCollapsed] = useState(false)
@@ -223,7 +284,7 @@ export default function BusStopsList() {
   const [firstRowEl, setFirstRowEl] = useState<HTMLElement | null>(null)
   useEffect(() => {
     setFirstRowEl(listEl?.querySelector<HTMLElement>('button[aria-pressed]') ?? null)
-  }, [listEl, stops, firstCollapsed])
+  }, [listEl, allStops, hideQuietStops, firstCollapsed])
 
   return (
     <Box sx={{ mt: 1 }}>
@@ -231,13 +292,20 @@ export default function BusStopsList() {
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
           <CircularProgress size={28} />
         </Box>
-      ) : stops.length === 0 ? (
+      ) : allStops.length === 0 ? (
         <Stack spacing={1} sx={{ alignItems: 'center', textAlign: 'center', py: 4, color: 'text.secondary' }}>
           <DirectionsBusOutlinedIcon sx={{ fontSize: 36, opacity: 0.6 }} />
-          <Typography variant="body2">Search a California address to see nearby bus stops.</Typography>
+          <Typography variant="body2">{searchedLocation ? `No stops within ${formatDistance(radiusM)}. Try looking farther away.` : 'Search a California address to see nearby bus stops.'}</Typography>
         </Stack>
       ) : (
         <>
+          {quietCount > 0 && (
+            <FormControlLabel
+              sx={{ ml: '-4px', mb: 0.5 }}
+              label={<Typography variant="body2">Hide stops with no places to ride to</Typography>}
+              control={<Switch size="small" checked={hideQuietStops} onChange={(e) => setHideQuietStops(e.target.checked)} />}
+            />
+          )}
           <FormControlLabel
             sx={{ ml: '-4px', mb: 1.5 }}
             label={<Typography variant="body2">Collapse stops</Typography>}
@@ -252,8 +320,9 @@ export default function BusStopsList() {
               />
             }
           />
+          {hideQuietStops && quietCount > 0 && <QuietStopsNote count={quietCount} onShow={() => setHideQuietStops(false)} />}
           <Box ref={setListEl} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            {stops.map((s) => (
+            {stops.slice(0, count).map((s) => (
               <StopSection
                 key={s.id}
                 stop={s}
@@ -262,6 +331,10 @@ export default function BusStopsList() {
                 sectionRef={cardRef(s.id)}
               />
             ))}
+            {count < stops.length && (
+              // a new one for each page, since one still in view wouldn't report it again
+              <ListEnd key={count} onReach={() => setDrawn({ of: allStops, count: count + PAGE_SIZE })} />
+            )}
             {showSpacer && <Box aria-hidden sx={{ height: SCROLL_SPACER_HEIGHT, flexShrink: 0 }} />}
           </Box>
         </>

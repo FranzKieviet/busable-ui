@@ -12,7 +12,7 @@ import BusableIcon from "./BusableIcon"
 import HelpTip from "./HelpTip"
 
 const STEPS: { title: string; text: string }[] = [
-  { title: 'Search for an address', text: 'Use the search bar to see the transit stops within 500 m of it. Busable covers California.' },
+  { title: 'Search for an address', text: 'Use the search bar, or click a spot on the map, to see the transit stops near it, up to 2.5 km away. Busable covers California.' },
   { title: 'Pick a bus or train', text: 'Choose a line under a stop, or click a stop on the map. Its route appears on the map.' },
   { title: 'Browse the places', text: 'The Places tab lists what’s near each stop on the way, with the ride time and the walk. Stops within 1.5 km of you are left out, since you could walk. Use Filter to change that or choose types.' },
   { title: 'Go there', text: 'Click a place to see the walk to it from the stop, or open Google Maps for directions.' },
@@ -23,6 +23,7 @@ const STOP_BLUE = '#1e3a8a'
 // What the symbols on the map mean, drawn like the map draws them
 const SYMBOLS: { symbol: ReactNode; text: string }[] = [
   { symbol: <DirectionsBusIcon sx={{ fontSize: 14, color: '#fff' }} />, text: 'A transit stop. Darker ones are closest to you.' },
+  { symbol: '', text: 'A stop with no places to ride to, or one the filter hides.' },
   { symbol: '3', text: 'Several stops close together. Click to zoom in.' },
   { symbol: <AddIcon sx={{ fontSize: 14 }} />, text: 'On a place icon: more places here. Click to zoom in.' },
 ]
@@ -143,6 +144,8 @@ export default function HelpButton({ size = 22, bounce = false, invite }: Props)
               <Box component="li" key={text} sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                 {i === 0 ? (
                   <Circle bgcolor={STOP_BLUE} color="#fff" border="1.5px solid #fff">{symbol}</Circle>
+                ) : symbol === '' ? (
+                  <Box aria-hidden sx={{ flexShrink: 0, width: 11, height: 11, mx: '7.5px', borderRadius: '50%', bgcolor: '#fff', border: '2px solid #7c8598' }} />
                 ) : (
                   <Circle bgcolor="#fff" color={NAVY} border={`2px solid ${STOP_BLUE}`}>{symbol}</Circle>
                 )}

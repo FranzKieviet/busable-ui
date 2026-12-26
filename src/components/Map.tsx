@@ -9,12 +9,15 @@ import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { getLogger } from '@/lib/logger'
-import { addHiddenStop, addRouteStop, addSelectedPlaceMarker, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
+import { onHoveredStop } from '@/lib/hoveredStop'
+import { addHiddenStop, addHoveredStop, addRouteStop, addSelectedPlaceMarker, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
 import { BLANK_STYLE, MAP_STYLE_URL, MAP_WORKER_URL, simplifyStyle } from '@/lib/mapStyle'
 import { drawArea, fitSearchArea, showNearbyStops } from '@/lib/nearbyStopsMap'
 import { showPlaces } from '@/lib/placesMap'
 import { shortStopNames, smoothLine } from '@/lib/routeMap'
+import { pickStartOnClick } from '@/lib/startPicker'
 import { hiddenText, NEAR_START_M, rideSegment, segmentOpacity } from '@/lib/trip'
+import { useSetStart } from '@/lib/useSetStart'
 import { NAVY } from '@/theme'
 import { routeColor } from './RouteBadge'
 
@@ -48,9 +51,10 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   const beforePlaceRef = useRef<{ route: unknown; center: any; zoom: number } | null>(null)
   // whether a route was showing, so deselecting it can move the map back to the searched location
   const hadRouteRef = useRef(false)
-  const { stops, searchedLocation, searchedLabel, setHighlightedStopId } = useBusStops()
+  const { stops, searchedLocation, searchedLabel, radiusM, hideQuietStops, setHideQuietStops, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
   const { visiblePlaces: places, setHighlightedPlaceId, selectedPlace, togglePlace, downstream, downstreamStops, hiddenStopIds, hiddenPlaceCount, setHideNearStops, walkToStop, walkToPlace } = usePlaces()
+  const setStart = useSetStart()
   const cartoKey = process.env.NEXT_PUBLIC_CARTO_API_KEY
 
 
@@ -106,6 +110,16 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     if (map.getPadding().left !== leftInsetRef.current) map.setPadding({ left: leftInsetRef.current })
   }
 
+  // Clicking an empty spot offers to start from there. The ref keeps an open popup from closing on each render.
+  const setStartRef = useRef(setStart)
+  useEffect(() => {
+    setStartRef.current = setStart
+  })
+  useEffect(() => {
+    if (!mapRef.current) return
+    return pickStartOnClick(mapRef.current, (coords, label) => setStartRef.current(coords, label))
+  }, [center, zoom])
+
   // After a search: the start, the search area and the stops in it. Hidden once a bus is picked (or
   // places are showing), when only the picked route's stops matter.
   useEffect(() => {
@@ -113,18 +127,39 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     if (!map || !searchedLocation || downstream || places.length > 0) return
     return showNearbyStops(map, {
       center: searchedLocation,
+      radiusM,
       name: startName(searchedLabel),
-      stops,
-      onPick: setHighlightedStopId,
+      stops: stops.filter((s) => !(hideQuietStops && s.noPlaces)),
+      quietStops: stops.filter((s) => hideQuietStops && s.noPlaces),
+      onPick: (id) => {
+        // Picking a stop that's filtered out brings it back, so the list can show it
+        if (stops.some((s) => s.id === id && s.noPlaces)) setHideQuietStops(false)
+        setHighlightedStopId(id)
+      },
     })
-  }, [stops, places, downstream, searchedLocation, searchedLabel, setHighlightedStopId])
+  }, [stops, places, downstream, searchedLocation, searchedLabel, radiusM, hideQuietStops, setHideQuietStops, setHighlightedStopId])
 
-  // Move to each new search
+  // Point out the stop hovered in the panel
   useEffect(() => {
-    if (!mapRef.current || !searchedLocation) return
+    const map = mapRef.current
+    if (!map) return
+    let marker: any
+    const stopListening = onHoveredStop((stop) => {
+      marker?.remove()
+      marker = stop ? addHoveredStop(map, stop.coords, stop.name) : null
+    })
+    return () => {
+      stopListening()
+      marker?.remove()
+    }
+  }, [center, zoom])
+
+  // Move to each new search, and when it looks nearer or farther, unless a route is showing
+  useEffect(() => {
+    if (!mapRef.current || !searchedLocation || hadRouteRef.current) return
     settleInset(mapRef.current)
-    fitSearchArea(mapRef.current, searchedLocation)
-  }, [searchedLocation])
+    fitSearchArea(mapRef.current, searchedLocation, radiusM)
+  }, [searchedLocation, radiusM])
 
   // Places along the selected route
   useEffect(() => {
@@ -162,10 +197,11 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     drawnRouteRef.current = { route: downstream, stopCount: downstreamStops.length }
     if (drawnCount === 0) settleInset(map)
     const color = downstream?.route ? routeColor(downstream.route) : '#1e3a8a'
-    const origin = downstream ? stops.find((s) => s.id === downstream.stopId) : undefined
+    // Not looked up in the nearby stops, which can change while the route is showing
+    const origin = downstream?.stopCoords ? { name: downstream.stopName ?? 'your stop', coords: downstream.stopCoords } : undefined
     const points = [...(origin ? [origin.coords] : []), ...downstreamStops.map((s) => s.coords)]
     if (!downstream) {
-      if (hadRouteRef.current && searchedLocation) fitSearchArea(map, searchedLocation)
+      if (hadRouteRef.current && searchedLocation) fitSearchArea(map, searchedLocation, radiusM)
       hadRouteRef.current = false
       return
     }
@@ -207,7 +243,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     rideStops.forEach((s, i) => {
       // The line still passes through the stops that are filtered out
       if (hiddenStopIds.has(s.id)) {
-        if (!selectedPlace) markersRef.current[`${DOWNSTREAM_PREFIX}${s.id}`] = addHiddenStop(map, s.coords, s.name)
+        if (!selectedPlace) markersRef.current[`${DOWNSTREAM_PREFIX}${s.id}`] = addHiddenStop(map, s.coords, `${s.name} (hidden by the filter)`)
         return
       }
       const ride = s.travelTimeSec != null ? ` · ${Math.max(1, Math.round(s.travelTimeSec / 60))} min ride` : ''
@@ -229,7 +265,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     map.on('zoom', updateLabels)
     map.on('moveend', updateLabels)
 
-    // Show the first part of the trip: the address, the boarding stop (if it's in the nearby list) and the stops after it.
+    // Show the first part of the trip: the address, the boarding stop and the stops after it.
     // What loads later is drawn without moving the map, since you may be looking around by then.
     if (drawnCount === 0) try {
       const bounds = [...points, ...(downstream.start ? [downstream.start] : [])].reduce(
