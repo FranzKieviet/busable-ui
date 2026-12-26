@@ -1,6 +1,6 @@
 "use client" //This is used to ensure hooks like useStae/useContext run in the browser which is important becuase the context is a mutable runtime state
 
-import React, { createContext, useContext, useState } from "react"
+import React, { createContext, useContext, useRef, useState } from "react"
 import { getLogger } from '@/lib/logger'
 
 export type BusRoute = {
@@ -65,6 +65,11 @@ function parseRoutes(raw: unknown): BusRoute[] {
   })
 }
 
+// How far from the address to look for stops, in meters
+export const DEFAULT_RADIUS_M = 500
+export const MIN_RADIUS_M = 500
+export const MAX_RADIUS_M = 2500
+
 //Shape of the context value
 type Ctx = {
   stops: BusStop[]
@@ -81,6 +86,9 @@ type Ctx = {
   setSearchedLocation?: (v: [number, number] | null) => void
   // what was searched for, e.g. "Oori Rice Triangles, 2177 Shattuck Avenue, Berkeley"
   searchedLabel?: string
+  // how far from the searched location to look for stops; changing it searches there again
+  radiusM: number
+  setRadiusM: (radiusM: number) => void
   // whether a refresh is in progress
   loading?: boolean
 }
@@ -94,15 +102,22 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
   const [searchedLocation, setSearchedLocation] = useState<[number, number] | null>(null)
   const [searchedLabel, setSearchedLabel] = useState<string>()
   const [highlightedStopId, setHighlightedStopId] = useState<string | null>(null)
+  const [radiusM, setRadiusState] = useState(DEFAULT_RADIUS_M)
+  // Incremented per request so a slow earlier response can't overwrite a newer one
+  const latestRequest = useRef(0)
 
-  async function refreshStops(opts?: { lat?: number; lon?: number; label?: string }) {
+  // Loads the stops around a point. Changing the distance isn't a new search, so that isn't counted as one.
+  async function fetchStops(lat: number | undefined, lon: number | undefined, distance: number, countSearch = true): Promise<BusStop[] | null> {
+    const id = ++latestRequest.current
     setLoading(true)
     try {
       // Build the upstream path + query (client-side) and send it to the server for proxying.
       const endpointBase = 'bus-stops/nearest-stops'
       const epParams = new URLSearchParams()
-      if (typeof opts?.lat === 'number') epParams.set('latitude', String(opts.lat))
-      if (typeof opts?.lon === 'number') epParams.set('longitude', String(opts.lon))
+      if (typeof lat === 'number') epParams.set('latitude', String(lat))
+      if (typeof lon === 'number') epParams.set('longitude', String(lon))
+      epParams.set('distance', String(distance))
+      if (!countSearch) epParams.set('countSearch', 'false')
       const endpointFull = endpointBase + (epParams.toString() ? `?${epParams.toString()}` : '')
 
       const url = `${process.env.NEXT_PUBLIC_BASE_PATH}/api/stops?endpoint=${encodeURIComponent(endpointFull)}`
@@ -133,26 +148,43 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
       } else {
         console.warn('Unknown stops payload', raw)
       }
+      if (id !== latestRequest.current) return null
       // Hide stops with no bus lines: there's nothing to ride from them (affects the list, count and map)
-      setStops(mapped.filter((s) => (s.routes_served?.length ?? 0) > 0))
-      // record searched location when explicit lat/lon provided (coerce strings to numbers)
-      const latN = opts?.lat != null ? Number(opts.lat) : NaN
-      const lonN = opts?.lon != null ? Number(opts.lon) : NaN
-      if (Number.isFinite(latN) && Number.isFinite(lonN)) {
-        setSearchedLocation([lonN, latN])
-        setSearchedLabel(opts?.label)
-      } else {
-        getLogger('BusStopsProvider').warn('refreshStops: provided coords not numeric', opts)
-      }
+      return mapped.filter((s) => (s.routes_served?.length ?? 0) > 0)
     } catch (err) {
       getLogger('BusStopsProvider').error('refreshStops error', err)
+      return null
     } finally {
-      setLoading(false)
+      if (id === latestRequest.current) setLoading(false)
     }
   }
 
+  async function refreshStops(opts?: { lat?: number; lon?: number; label?: string }) {
+    const found = await fetchStops(opts?.lat, opts?.lon, radiusM)
+    if (!found) return
+    setStops(found)
+    // record searched location when explicit lat/lon provided (coerce strings to numbers)
+    const latN = opts?.lat != null ? Number(opts.lat) : NaN
+    const lonN = opts?.lon != null ? Number(opts.lon) : NaN
+    if (Number.isFinite(latN) && Number.isFinite(lonN)) {
+      setSearchedLocation([lonN, latN])
+      setSearchedLabel(opts?.label)
+    } else {
+      getLogger('BusStopsProvider').warn('refreshStops: provided coords not numeric', opts)
+    }
+  }
+
+  async function setRadiusM(next: number) {
+    if (next === radiusM) return
+    setRadiusState(next)
+    if (!searchedLocation) return
+    const [lon, lat] = searchedLocation
+    const found = await fetchStops(lat, lon, next, false)
+    if (found) setStops(found)
+  }
+
   return (
-    <BusStopsContext.Provider value={{ stops, setStops, refreshStops, highlightedStopId, setHighlightedStopId, loading, searchedLocation, setSearchedLocation, searchedLabel }}>
+    <BusStopsContext.Provider value={{ stops, setStops, refreshStops, highlightedStopId, setHighlightedStopId, loading, searchedLocation, setSearchedLocation, searchedLabel, radiusM, setRadiusM }}>
       {children}
     </BusStopsContext.Provider>
   )

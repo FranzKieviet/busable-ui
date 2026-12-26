@@ -16,6 +16,7 @@ import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 import HelpTip from "./HelpTip"
 import { getAgencyLogo } from "@/lib/agencyLogos"
 import { getAgencyName } from "@/lib/agencyNames"
+import { formatDistance } from "@/lib/trip"
 import { NAVY } from "@/theme"
 
 // The API can list the same route/direction more than once; show each bus number + direction once.
@@ -206,7 +207,7 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
 }
 
 export default function BusStopsList() {
-  const { stops, loading, searchedLocation, highlightedStopId, setHighlightedStopId } = useBusStops()
+  const { stops, loading, searchedLocation, radiusM, highlightedStopId, setHighlightedStopId } = useBusStops()
   const { loadDownstreamPlaces } = usePlaces()
   // When a stop is clicked on the map: scroll its section to the top of the panel, flash it and select its first bus
   const { cardRef, showSpacer } = useScrollToCard(highlightedStopId, clearHighlight, loading)
@@ -250,7 +251,7 @@ export default function BusStopsList() {
       ) : stops.length === 0 ? (
         <Stack spacing={1} sx={{ alignItems: 'center', textAlign: 'center', py: 4, color: 'text.secondary' }}>
           <DirectionsBusOutlinedIcon sx={{ fontSize: 36, opacity: 0.6 }} />
-          <Typography variant="body2">Search a California address to see nearby bus stops.</Typography>
+          <Typography variant="body2">{searchedLocation ? `No stops within ${formatDistance(radiusM)}. Try looking farther away.` : 'Search a California address to see nearby bus stops.'}</Typography>
         </Stack>
       ) : (
         <>

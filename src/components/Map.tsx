@@ -51,7 +51,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   const beforePlaceRef = useRef<{ route: unknown; center: any; zoom: number } | null>(null)
   // whether a route was showing, so deselecting it can move the map back to the searched location
   const hadRouteRef = useRef(false)
-  const { stops, searchedLocation, searchedLabel, setHighlightedStopId } = useBusStops()
+  const { stops, searchedLocation, searchedLabel, radiusM, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
   const { visiblePlaces: places, setHighlightedPlaceId, selectedPlace, togglePlace, downstream, downstreamStops, hiddenStopIds, hiddenPlaceCount, setHideNearStops, walkToStop, walkToPlace } = usePlaces()
   const setStart = useSetStart()
@@ -127,11 +127,12 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     if (!map || !searchedLocation || downstream || places.length > 0) return
     return showNearbyStops(map, {
       center: searchedLocation,
+      radiusM,
       name: startName(searchedLabel),
       stops,
       onPick: setHighlightedStopId,
     })
-  }, [stops, places, downstream, searchedLocation, searchedLabel, setHighlightedStopId])
+  }, [stops, places, downstream, searchedLocation, searchedLabel, radiusM, setHighlightedStopId])
 
   // Point out the stop hovered in the panel
   useEffect(() => {
@@ -148,12 +149,12 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     }
   }, [center, zoom])
 
-  // Move to each new search
+  // Move to each new search, and when it looks nearer or farther, unless a route is showing
   useEffect(() => {
-    if (!mapRef.current || !searchedLocation) return
+    if (!mapRef.current || !searchedLocation || hadRouteRef.current) return
     settleInset(mapRef.current)
-    fitSearchArea(mapRef.current, searchedLocation)
-  }, [searchedLocation])
+    fitSearchArea(mapRef.current, searchedLocation, radiusM)
+  }, [searchedLocation, radiusM])
 
   // Places along the selected route
   useEffect(() => {
@@ -191,10 +192,11 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     drawnRouteRef.current = { route: downstream, stopCount: downstreamStops.length }
     if (drawnCount === 0) settleInset(map)
     const color = downstream?.route ? routeColor(downstream.route) : '#1e3a8a'
-    const origin = downstream ? stops.find((s) => s.id === downstream.stopId) : undefined
+    // Not looked up in the nearby stops, which can change while the route is showing
+    const origin = downstream?.stopCoords ? { name: downstream.stopName ?? 'your stop', coords: downstream.stopCoords } : undefined
     const points = [...(origin ? [origin.coords] : []), ...downstreamStops.map((s) => s.coords)]
     if (!downstream) {
-      if (hadRouteRef.current && searchedLocation) fitSearchArea(map, searchedLocation)
+      if (hadRouteRef.current && searchedLocation) fitSearchArea(map, searchedLocation, radiusM)
       hadRouteRef.current = false
       return
     }
@@ -258,7 +260,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     map.on('zoom', updateLabels)
     map.on('moveend', updateLabels)
 
-    // Show the first part of the trip: the address, the boarding stop (if it's in the nearby list) and the stops after it.
+    // Show the first part of the trip: the address, the boarding stop and the stops after it.
     // What loads later is drawn without moving the map, since you may be looking around by then.
     if (drawnCount === 0) try {
       const bounds = [...points, ...(downstream.start ? [downstream.start] : [])].reduce(

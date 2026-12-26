@@ -2,12 +2,13 @@
 
 import { Box, Typography } from "@mui/material"
 import BusStopsList from "./BusStopsList"
+import RadiusSlider from "./RadiusSlider"
 import { useBusStops } from "@/context/BusStopsContext"
 import { NAVY } from "@/theme"
 
 // The stops tab: the stops near the searched address
 export default function StopsPanel() {
-  const { stops } = useBusStops()
+  const { stops, searchedLocation } = useBusStops()
 
   return (
     <>
@@ -27,6 +28,7 @@ export default function StopsPanel() {
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
         See the places it can take you.
       </Typography>
+      {searchedLocation && <RadiusSlider />}
       <BusStopsList />
     </>
   )
