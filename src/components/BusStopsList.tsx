@@ -11,6 +11,7 @@ import { useBusStops } from "@/context/BusStopsContext"
 import type { BusStop, BusRoute } from "@/context/BusStopsContext"
 import { usePlaces } from "@/context/PlacesContext"
 import { RouteCircle, routeKey } from "./RouteBadge"
+import { useHoverStop } from "@/lib/hoveredStop"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 import HelpTip from "./HelpTip"
 import { getAgencyLogo } from "@/lib/agencyLogos"
@@ -136,6 +137,7 @@ const selectionFor = (stop: BusStop, r: BusRoute, start?: [number, number] | nul
 function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps) {
   const { downstream, loadDownstreamPlaces, clearPlaces } = usePlaces()
   const { searchedLocation } = useBusStops()
+  const hoverProps = useHoverStop(stop)
   const isSelected = (r: BusRoute) => downstream?.stopId === stop.id && downstream?.routeId === r.route_id
   const allRoutes = uniqueRoutes(stop)
   const routes = allRoutes.filter((r) => !collapsed || isSelected(r))
@@ -143,7 +145,21 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
 
   return (
     // Box a shade darker than the panel, grouping the stop with its buses
-    <Box ref={sectionRef} component="section" sx={{ p: 1.25, borderRadius: 3, bgcolor: 'rgba(10,31,68,0.45)', border: '1px solid', borderColor: 'divider', scrollMarginTop: '16px' }}>
+    <Box
+      ref={sectionRef}
+      component="section"
+      {...hoverProps}
+      sx={{
+        p: 1.25,
+        borderRadius: 3,
+        bgcolor: 'rgba(10,31,68,0.45)',
+        border: '1px solid',
+        borderColor: 'divider',
+        scrollMarginTop: '16px',
+        transition: 'border-color 150ms',
+        '@media (hover: hover)': { '&:hover': { borderColor: 'primary.main' } },
+      }}
+    >
       <Box component="h3" sx={{ m: 0, font: 'inherit' }}>
         <ButtonBase
           aria-expanded={!collapsed}

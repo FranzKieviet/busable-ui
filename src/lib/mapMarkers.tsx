@@ -130,6 +130,29 @@ export function addStopIcon(map: any, s: { coords: Point; name: string }, closes
   return new (maplibregl as any).Marker({ element: el }).setLngLat(s.coords).addTo(map)
 }
 
+// The stop hovered in the panel: a large bus icon with its name above, on top of everything else
+export function addHoveredStop(map: any, coords: Point, name: string) {
+  const size = 32
+  const el = circle(size, iconBackground(STOP_BLUE, 18, whitePath(BUS_ICON_PATH)), '2px solid white', name)
+  Object.assign(el.style, { zIndex: '5', pointerEvents: 'none', boxShadow: `0 0 0 4px ${ACCENT}, 0 2px 8px 4px rgba(0,0,0,0.35)` })
+  const label = document.createElement('span')
+  label.textContent = name
+  Object.assign(label.style, {
+    position: 'absolute',
+    left: '50%',
+    bottom: `${size + 7}px`,
+    transform: 'translateX(-50%)',
+    padding: '4px 10px',
+    borderRadius: '6px',
+    background: NAVY,
+    color: 'white',
+    font: `700 13px ${FONT}`,
+    whiteSpace: 'nowrap',
+  })
+  el.appendChild(label)
+  return new (maplibregl as any).Marker({ element: el }).setLngLat(coords).addTo(map)
+}
+
 // Space between the start dot and its callout, so the closest stops aren't covered
 const CALLOUT_GAP = 44
 

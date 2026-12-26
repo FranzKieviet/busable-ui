@@ -1,13 +1,14 @@
 "use client"
 
 import React from "react"
+import type { ReactNode } from "react"
 import { Box, Button, ButtonBase, CircularProgress, Link, Stack, Typography } from "@mui/material"
 import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import StorefrontOutlinedIcon from "@mui/icons-material/StorefrontOutlined"
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus"
 import { usePlaces } from "@/context/PlacesContext"
-import type { Place } from "@/context/PlacesContext"
+import type { DownstreamStop, Place } from "@/context/PlacesContext"
 import { useBusStops } from "@/context/BusStopsContext"
 import { PLACE_CATEGORY_BY_ID } from "@/lib/placeCategories"
 import { formatDistance, formatMinutes, groupByStop, hiddenText, NEAR_START_M, rideSegment, SEGMENT_MIN, segmentOpacity } from "@/lib/trip"
@@ -15,6 +16,7 @@ import type { StopGroup } from "@/lib/trip"
 import type { WalkingRoute } from "@/lib/walkingRoute"
 import { NAVY } from "@/theme"
 import { routeColor } from "./RouteBadge"
+import { useHoverStop } from "@/lib/hoveredStop"
 import { useSetStart } from "@/lib/useSetStart"
 import { useScrollToCard, SCROLL_SPACER_HEIGHT } from "@/lib/useScrollToCard"
 
@@ -126,6 +128,15 @@ function PlaceRow({ place, origin, selected, walk, onClick, onStartHere, rowRef 
           Back
         </Box>
       )}
+    </Box>
+  )
+}
+
+// A stop along the ride with its places. Hovering it points the stop out on the map.
+function StopGroupSection({ stop, children }: { stop?: DownstreamStop; children: ReactNode }) {
+  return (
+    <Box component="section" {...useHoverStop(stop)} sx={{ position: 'relative', pl: `${RAIL + 10}px`, mb: 1.75 }}>
+      {children}
     </Box>
   )
 }
@@ -290,7 +301,7 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
               </Typography>
             )}
             {groups.map((group) => (
-              <Box key={group.id} component="section" sx={{ position: 'relative', pl: `${RAIL + 10}px`, mb: 1.75 }}>
+              <StopGroupSection key={group.id} stop={downstreamStops.find((s) => s.id === group.id)}>
                 {/* Stays at the top while its places scroll by; the background is the panel's color, made solid */}
                 <Box
                   sx={{
@@ -330,7 +341,7 @@ export default function PlacesList({ onShowOnMap }: { onShowOnMap?: () => void }
                     />
                   ))}
                 </Box>
-              </Box>
+              </StopGroupSection>
             ))}
           </Box>
         ))}

@@ -9,7 +9,8 @@ import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import * as maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { getLogger } from '@/lib/logger'
-import { addHiddenStop, addRouteStop, addSelectedPlaceMarker, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
+import { onHoveredStop } from '@/lib/hoveredStop'
+import { addHiddenStop, addHoveredStop, addRouteStop, addSelectedPlaceMarker, addStartMarker, ARRIVE_MS, drawPath, fadeIn, labelArranger, STOP_BLUE } from '@/lib/mapMarkers'
 import { BLANK_STYLE, MAP_STYLE_URL, MAP_WORKER_URL, simplifyStyle } from '@/lib/mapStyle'
 import { drawArea, fitSearchArea, showNearbyStops } from '@/lib/nearbyStopsMap'
 import { showPlaces } from '@/lib/placesMap'
@@ -131,6 +132,21 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
       onPick: setHighlightedStopId,
     })
   }, [stops, places, downstream, searchedLocation, searchedLabel, setHighlightedStopId])
+
+  // Point out the stop hovered in the panel
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    let marker: any
+    const stopListening = onHoveredStop((stop) => {
+      marker?.remove()
+      marker = stop ? addHoveredStop(map, stop.coords, stop.name) : null
+    })
+    return () => {
+      stopListening()
+      marker?.remove()
+    }
+  }, [center, zoom])
 
   // Move to each new search
   useEffect(() => {
