@@ -22,7 +22,7 @@ export default function RadiusSlider() {
         </Typography>
       </Box>
       {/* room at the sides for the handle */}
-      <Box sx={{ px: 1 }}>
+      <Box sx={{ px: 1.5, overflow: 'hidden' }}>
         <Slider
           size="small"
           aria-labelledby="radius-label"

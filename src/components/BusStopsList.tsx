@@ -210,6 +210,21 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
   )
 }
 
+// Looking 2.5 km away can find hundreds of stops, so the list is drawn this many at a time
+const PAGE_SIZE = 30
+
+// Calls onReach when it's about to scroll into view
+function ListEnd({ onReach }: { onReach: () => void }) {
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!el) return
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && onReach(), { rootMargin: '600px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [el, onReach])
+  return <Box ref={setEl} aria-hidden sx={{ height: '1px' }} />
+}
+
 // Says that more stops are nearby than the list shows, and why
 function QuietStopsNote({ count, onShow }: { count: number; onShow: () => void }) {
   const [stops, are, their] = count === 1 ? ['stop', 'is', 'its'] : ['stops', 'are', 'their']
@@ -233,6 +248,13 @@ export default function BusStopsList() {
   const stops = hideQuietStops ? allStops.filter((s) => !s.noPlaces) : allStops
   // When a stop is clicked on the map: scroll its section to the top of the panel, flash it and select its first bus
   const { cardRef, showSpacer } = useScrollToCard(highlightedStopId, clearHighlight, loading)
+
+  // How many stops are drawn so far, back to one page for each new list
+  const [drawn, setDrawn] = useState({ of: allStops, count: PAGE_SIZE })
+  const count = drawn.of === allStops ? drawn.count : PAGE_SIZE
+  // A stop picked on the map has to be drawn to scroll to it
+  const pickedIndex = stops.findIndex((s) => s.id === highlightedStopId)
+  if (pickedIndex >= count) setDrawn({ of: allStops, count: pickedIndex + PAGE_SIZE })
 
   // The switch collapses every stop; headings clicked since then are the exceptions
   const [allCollapsed, setAllCollapsed] = useState(false)
@@ -300,7 +322,7 @@ export default function BusStopsList() {
           />
           {hideQuietStops && quietCount > 0 && <QuietStopsNote count={quietCount} onShow={() => setHideQuietStops(false)} />}
           <Box ref={setListEl} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            {stops.map((s) => (
+            {stops.slice(0, count).map((s) => (
               <StopSection
                 key={s.id}
                 stop={s}
@@ -309,6 +331,10 @@ export default function BusStopsList() {
                 sectionRef={cardRef(s.id)}
               />
             ))}
+            {count < stops.length && (
+              // a new one for each page, since one still in view wouldn't report it again
+              <ListEnd key={count} onReach={() => setDrawn({ of: allStops, count: count + PAGE_SIZE })} />
+            )}
             {showSpacer && <Box aria-hidden sx={{ height: SCROLL_SPACER_HEIGHT, flexShrink: 0 }} />}
           </Box>
         </>
