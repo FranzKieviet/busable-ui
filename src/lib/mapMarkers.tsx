@@ -238,10 +238,11 @@ export function addRouteStop(map: any, coords: Point, { label, popupText, color,
   return addMarker(map, el, coords, popupText, size / 2 + 3)
 }
 
-// Stop on the route that's filtered out: a small faint dot, so it's clear there is a stop there
-export function addHiddenStop(map: any, coords: Point, name: string) {
-  const el = circle(9, 'white', '2px solid #7c8598', `${name} (hidden by the filter)`)
-  Object.assign(el.style, { cursor: 'default', zIndex: '1' })
+// Stop that's filtered out: a small faint dot, so it's clear there is a stop there
+export function addHiddenStop(map: any, coords: Point, title: string, onClick?: () => void) {
+  const el = circle(onClick ? 11 : 9, 'white', '2px solid #7c8598', title)
+  Object.assign(el.style, { cursor: onClick ? 'pointer' : 'default', zIndex: '1' })
+  if (onClick) el.addEventListener('click', onClick)
   return new (maplibregl as any).Marker({ element: el, opacity: '0.75' }).setLngLat(coords).addTo(map)
 }
 

@@ -51,7 +51,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
   const beforePlaceRef = useRef<{ route: unknown; center: any; zoom: number } | null>(null)
   // whether a route was showing, so deselecting it can move the map back to the searched location
   const hadRouteRef = useRef(false)
-  const { stops, searchedLocation, searchedLabel, radiusM, setHighlightedStopId } = useBusStops()
+  const { stops, searchedLocation, searchedLabel, radiusM, hideQuietStops, setHideQuietStops, setHighlightedStopId } = useBusStops()
   // Only places in the enabled categories are drawn on the map
   const { visiblePlaces: places, setHighlightedPlaceId, selectedPlace, togglePlace, downstream, downstreamStops, hiddenStopIds, hiddenPlaceCount, setHideNearStops, walkToStop, walkToPlace } = usePlaces()
   const setStart = useSetStart()
@@ -129,10 +129,15 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
       center: searchedLocation,
       radiusM,
       name: startName(searchedLabel),
-      stops,
-      onPick: setHighlightedStopId,
+      stops: stops.filter((s) => !(hideQuietStops && s.noPlaces)),
+      quietStops: stops.filter((s) => hideQuietStops && s.noPlaces),
+      onPick: (id) => {
+        // Picking a stop that's filtered out brings it back, so the list can show it
+        if (stops.some((s) => s.id === id && s.noPlaces)) setHideQuietStops(false)
+        setHighlightedStopId(id)
+      },
     })
-  }, [stops, places, downstream, searchedLocation, searchedLabel, radiusM, setHighlightedStopId])
+  }, [stops, places, downstream, searchedLocation, searchedLabel, radiusM, hideQuietStops, setHideQuietStops, setHighlightedStopId])
 
   // Point out the stop hovered in the panel
   useEffect(() => {
@@ -238,7 +243,7 @@ export default function Map({ center = DEFAULT_CENTER, zoom = 15, leftInset = 0 
     rideStops.forEach((s, i) => {
       // The line still passes through the stops that are filtered out
       if (hiddenStopIds.has(s.id)) {
-        if (!selectedPlace) markersRef.current[`${DOWNSTREAM_PREFIX}${s.id}`] = addHiddenStop(map, s.coords, s.name)
+        if (!selectedPlace) markersRef.current[`${DOWNSTREAM_PREFIX}${s.id}`] = addHiddenStop(map, s.coords, `${s.name} (hidden by the filter)`)
         return
       }
       const ride = s.travelTimeSec != null ? ` · ${Math.max(1, Math.round(s.travelTimeSec / 60))} min ride` : ''

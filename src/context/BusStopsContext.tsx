@@ -31,6 +31,8 @@ export type BusStop = {
   routes_served?: BusRoute[]
   // transit agency slug, e.g. "ac-transit"
   agency?: string
+  // whether the lines here reach no places at all, e.g. at the end of a line
+  noPlaces?: boolean
 }
 
 // `agency` may come back as a plain id/name or as an object; reduce it to a slug like "ac-transit"
@@ -73,6 +75,9 @@ export const MAX_RADIUS_M = 2500
 //Shape of the context value
 type Ctx = {
   stops: BusStop[]
+  // stop filter: whether stops with noPlaces are left out of the list and only dots on the map (on by default)
+  hideQuietStops: boolean
+  setHideQuietStops: (hide: boolean) => void
   // React state updater function that either accepts a new array of busStops or will accept the previous state and return a new array of busStops
   setStops: React.Dispatch<React.SetStateAction<BusStop[]>>
   // refreshStops allows consumers to request stops from the server (options: lat, lon)
@@ -103,6 +108,7 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
   const [searchedLabel, setSearchedLabel] = useState<string>()
   const [highlightedStopId, setHighlightedStopId] = useState<string | null>(null)
   const [radiusM, setRadiusState] = useState(DEFAULT_RADIUS_M)
+  const [hideQuietStops, setHideQuietStops] = useState(true)
   // Incremented per request so a slow earlier response can't overwrite a newer one
   const latestRequest = useRef(0)
 
@@ -144,6 +150,7 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
           distanceM: b.distanceM,
           routes_served: parseRoutes(b.routes_served ?? b.routes),
           agency: parseAgency(b.agency),
+          noPlaces: b.noPlaces === true,
         }))
       } else {
         console.warn('Unknown stops payload', raw)
@@ -184,7 +191,7 @@ export function BusStopsProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <BusStopsContext.Provider value={{ stops, setStops, refreshStops, highlightedStopId, setHighlightedStopId, loading, searchedLocation, setSearchedLocation, searchedLabel, radiusM, setRadiusM }}>
+    <BusStopsContext.Provider value={{ stops, setStops, hideQuietStops, setHideQuietStops, refreshStops, highlightedStopId, setHighlightedStopId, loading, searchedLocation, setSearchedLocation, searchedLabel, radiusM, setRadiusM }}>
       {children}
     </BusStopsContext.Provider>
   )

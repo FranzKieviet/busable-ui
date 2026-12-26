@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react"
 import Image from "next/image"
-import { Box, ButtonBase, CircularProgress, FormControlLabel, Stack, Switch, Typography } from "@mui/material"
+import { Box, Button, ButtonBase, CircularProgress, FormControlLabel, Stack, Switch, Typography } from "@mui/material"
 import ArrowBackSharpIcon from "@mui/icons-material/ArrowBackSharp"
 import ArrowForwardSharpIcon from "@mui/icons-material/ArrowForwardSharp"
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOffOutlined"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore"
 import DirectionsBusOutlinedIcon from "@mui/icons-material/DirectionsBusOutlined"
 import { useBusStops } from "@/context/BusStopsContext"
@@ -180,6 +181,9 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
               {stop.name}
             </Typography>
             <Typography component="span" sx={{ display: 'block', fontSize: 13, color: 'text.secondary' }}>{details}</Typography>
+            {stop.noPlaces && (
+              <Typography component="span" sx={{ display: 'block', fontSize: 12, fontStyle: 'italic', color: 'text.secondary' }}>No places to ride to</Typography>
+            )}
           </Box>
           <Typography component="span" sx={{ flexShrink: 0, fontSize: 12, fontWeight: 600, color: '#a9dfff' }}>
             {formatLines(allRoutes.length)}
@@ -206,9 +210,27 @@ function StopSection({ stop, collapsed, onToggle, sectionRef }: StopSectionProps
   )
 }
 
+// Says that more stops are nearby than the list shows, and why
+function QuietStopsNote({ count, onShow }: { count: number; onShow: () => void }) {
+  const [stops, are, their] = count === 1 ? ['stop', 'is', 'its'] : ['stops', 'are', 'their']
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5, pl: 1.25, pr: 0.5, py: 0.75, borderRadius: 2, border: '1px dashed rgba(255,255,255,0.4)' }}>
+      <VisibilityOffIcon aria-hidden sx={{ flexShrink: 0, fontSize: 18, color: 'text.secondary' }} />
+      <Typography sx={{ flex: 1, fontSize: 12, lineHeight: 1.4 }}>
+        {`${count} more ${stops} nearby ${are} hidden, since ${their} buses don’t reach any places. On the map, ${count === 1 ? 'it’s a gray dot' : 'they’re gray dots'}.`}
+      </Typography>
+      <Button size="small" onClick={onShow} sx={{ flexShrink: 0, minWidth: 0, textTransform: 'none', fontWeight: 700 }}>
+        Show
+      </Button>
+    </Box>
+  )
+}
+
 export default function BusStopsList() {
-  const { stops, loading, searchedLocation, radiusM, highlightedStopId, setHighlightedStopId } = useBusStops()
+  const { stops: allStops, hideQuietStops, setHideQuietStops, loading, searchedLocation, radiusM, highlightedStopId, setHighlightedStopId } = useBusStops()
   const { loadDownstreamPlaces } = usePlaces()
+  const quietCount = allStops.filter((s) => s.noPlaces).length
+  const stops = hideQuietStops ? allStops.filter((s) => !s.noPlaces) : allStops
   // When a stop is clicked on the map: scroll its section to the top of the panel, flash it and select its first bus
   const { cardRef, showSpacer } = useScrollToCard(highlightedStopId, clearHighlight, loading)
 
@@ -240,7 +262,7 @@ export default function BusStopsList() {
   const [firstRowEl, setFirstRowEl] = useState<HTMLElement | null>(null)
   useEffect(() => {
     setFirstRowEl(listEl?.querySelector<HTMLElement>('button[aria-pressed]') ?? null)
-  }, [listEl, stops, firstCollapsed])
+  }, [listEl, allStops, hideQuietStops, firstCollapsed])
 
   return (
     <Box sx={{ mt: 1 }}>
@@ -248,13 +270,20 @@ export default function BusStopsList() {
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
           <CircularProgress size={28} />
         </Box>
-      ) : stops.length === 0 ? (
+      ) : allStops.length === 0 ? (
         <Stack spacing={1} sx={{ alignItems: 'center', textAlign: 'center', py: 4, color: 'text.secondary' }}>
           <DirectionsBusOutlinedIcon sx={{ fontSize: 36, opacity: 0.6 }} />
           <Typography variant="body2">{searchedLocation ? `No stops within ${formatDistance(radiusM)}. Try looking farther away.` : 'Search a California address to see nearby bus stops.'}</Typography>
         </Stack>
       ) : (
         <>
+          {quietCount > 0 && (
+            <FormControlLabel
+              sx={{ ml: '-4px', mb: 0.5 }}
+              label={<Typography variant="body2">Hide stops with no places to ride to</Typography>}
+              control={<Switch size="small" checked={hideQuietStops} onChange={(e) => setHideQuietStops(e.target.checked)} />}
+            />
+          )}
           <FormControlLabel
             sx={{ ml: '-4px', mb: 1.5 }}
             label={<Typography variant="body2">Collapse stops</Typography>}
@@ -269,6 +298,7 @@ export default function BusStopsList() {
               />
             }
           />
+          {hideQuietStops && quietCount > 0 && <QuietStopsNote count={quietCount} onShow={() => setHideQuietStops(false)} />}
           <Box ref={setListEl} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
             {stops.map((s) => (
               <StopSection

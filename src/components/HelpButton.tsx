@@ -23,6 +23,7 @@ const STOP_BLUE = '#1e3a8a'
 // What the symbols on the map mean, drawn like the map draws them
 const SYMBOLS: { symbol: ReactNode; text: string }[] = [
   { symbol: <DirectionsBusIcon sx={{ fontSize: 14, color: '#fff' }} />, text: 'A transit stop. Darker ones are closest to you.' },
+  { symbol: '', text: 'A stop with no places to ride to, or one the filter hides.' },
   { symbol: '3', text: 'Several stops close together. Click to zoom in.' },
   { symbol: <AddIcon sx={{ fontSize: 14 }} />, text: 'On a place icon: more places here. Click to zoom in.' },
 ]
@@ -143,6 +144,8 @@ export default function HelpButton({ size = 22, bounce = false, invite }: Props)
               <Box component="li" key={text} sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                 {i === 0 ? (
                   <Circle bgcolor={STOP_BLUE} color="#fff" border="1.5px solid #fff">{symbol}</Circle>
+                ) : symbol === '' ? (
+                  <Box aria-hidden sx={{ flexShrink: 0, width: 11, height: 11, mx: '7.5px', borderRadius: '50%', bgcolor: '#fff', border: '2px solid #7c8598' }} />
                 ) : (
                   <Circle bgcolor="#fff" color={NAVY} border={`2px solid ${STOP_BLUE}`}>{symbol}</Circle>
                 )}

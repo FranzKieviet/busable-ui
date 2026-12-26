@@ -1,6 +1,6 @@
 import * as maplibregl from "maplibre-gl"
 import type { BusStop } from "@/context/BusStopsContext"
-import { addStopIcon, addStartMarker, circle, drawOnZoom, drawPath, FONT, NO_MERGE_ZOOM, STOP_BLUE, zoomInOn } from "@/lib/mapMarkers"
+import { addHiddenStop, addStopIcon, addStartMarker, circle, drawOnZoom, drawPath, FONT, NO_MERGE_ZOOM, STOP_BLUE, zoomInOn } from "@/lib/mapMarkers"
 import { formatDistance } from "@/lib/trip"
 import { NAVY } from "@/theme"
 
@@ -79,6 +79,8 @@ type NearbyOptions = {
   name: string
   // sorted by distance, closest first
   stops: BusStop[]
+  // stops the filter leaves out, drawn as faint dots
+  quietStops: BusStop[]
   onPick: (stopId: string) => void
 }
 
@@ -86,7 +88,7 @@ type NearbyOptions = {
  * The map after a search: the start, a dashed circle around the search area, and the stops inside it.
  * Returns a function that removes it all.
  */
-export function showNearbyStops(map: any, { center, radiusM, name, stops, onPick }: NearbyOptions): () => void {
+export function showNearbyStops(map: any, { center, radiusM, name, stops, quietStops, onPick }: NearbyOptions): () => void {
   const removeRing = drawArea(map, center, radiusM, { fill: 'rgba(30,58,138,0.07)', stroke: STOP_BLUE, strokeWidth: '1.25', strokeDasharray: '3 4' })
 
   const caption = document.createElement('div')
@@ -105,6 +107,8 @@ export function showNearbyStops(map: any, { center, radiusM, name, stops, onPick
   captionMarker.setOffset([0, 22])
   const start = addStartMarker(map, center, name)
 
+  const dots = quietStops.map((s) => addHiddenStop(map, s.coords, `${s.name} (no places to ride to)`, () => onPick(s.id)))
+
   const removeStops = drawOnZoom(map, (zoom) => {
     start.placeCallout(stops.map((s) => s.coords))
     return groupStops(map, zoom, stops).map(({ stops: members, closest }) => {
@@ -118,6 +122,7 @@ export function showNearbyStops(map: any, { center, radiusM, name, stops, onPick
 
   return () => {
     removeStops()
+    dots.forEach((dot) => dot.remove())
     captionMarker.remove()
     start.remove()
     removeRing()
